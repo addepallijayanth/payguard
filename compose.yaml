@@ -451,7 +451,7 @@ services:
 
   # ------------------------------------------------------------------------------------- CDC (profile: cdc)
   kafka-connect:
-    image: quay.io/debezium/connect:3.2
+    image: quay.io/debezium/connect:3.7
     profiles: ["cdc"]
     restart: unless-stopped
     ports:
