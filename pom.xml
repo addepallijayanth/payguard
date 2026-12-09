@@ -36,8 +36,8 @@
         <spring-ai.version>2.0.0</spring-ai.version>
         <springdoc.version>3.2.1</springdoc.version>
         <testcontainers-bom.version>2.0.5</testcontainers-bom.version>
-        <archunit.version>1.5.0</archunit.version>
-        <jacoco.version>0.8.14</jacoco.version>
+        <archunit.version>1.5.1</archunit.version>
+        <jacoco.version>0.8.16</jacoco.version>
         <!-- Overridden by JaCoCo when the "coverage" profile is active -->
         <argLine></argLine>
     </properties>
