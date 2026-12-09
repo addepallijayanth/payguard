@@ -472,7 +472,7 @@ services:
         condition: service_healthy
 
   connect-init:
-    image: curlimages/curl:8.11.1
+    image: curlimages/curl:8.23.0
     profiles: ["cdc"]
     entrypoint: ["/bin/sh", "/connectors/register-connectors.sh"]
     volumes:
