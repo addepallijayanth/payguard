@@ -4,7 +4,7 @@ import asyncio
 import time
 from collections.abc import Awaitable, Callable
 
-_EPSILION = 1e-9
+_EPSILON = 1e-9
 
 
 class TokenBucket:
@@ -41,4 +41,5 @@ class TokenBucket:
                 # ~1e-17 s shortfall does not advance the clock, which would loop forever.
                 if self._tokens >= 1.0 - _EPSILON:
                     self._tokens = max(0.0, self._tokens - 1.0)
+                    return
                 await self._sleep((1.0 - self._tokens) / self._rate)
