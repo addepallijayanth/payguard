@@ -137,6 +137,7 @@ jobs:
       # Runs even when lint fails (the job still fails), so one run shows lint and test problems together.
       - name: Tests (pytest)
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 10
         run: uv run pytest
 
   web:
