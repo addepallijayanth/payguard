@@ -37,7 +37,8 @@ class TokenBucket:
         async with self._lock:
             while True:
                 self._refill()
-                if self._tokens >= 1.0:
-                    self._tokens -= 1.0
-                    return
+                # Tolerance: float rounding can leave 0.9999999999999998 tokens, and sleeping for the
+                # ~1e-17 s shortfall does not advance the clock, which would loop forever.
+                if self._tokens >= 1.0 - _EPSILON:
+                    self._tokens = max(0.0, self._tokens - 1.0)
                 await self._sleep((1.0 - self._tokens) / self._rate)
