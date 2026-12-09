@@ -4,6 +4,8 @@ import asyncio
 import time
 from collections.abc import Awaitable, Callable
 
+_EPSILION = 1e-9
+
 
 class TokenBucket:
     """Allows ``rate`` acquisitions per second with bursts of up to ``capacity``."""
