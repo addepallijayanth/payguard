@@ -1,0 +1,133 @@
+{{- if .Values.otelCollector.enabled }}
+# OpenTelemetry Collector: every service exports OTLP traces here (MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT,
+# OTEL_EXPORTER_OTLP_ENDPOINT). Traces are logged by the debug exporter and, when otelCollector.tracesEndpoint is
+# set, forwarded to a trace backend such as Grafana Tempo.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: otel-collector
+  labels:
+    {{- include "payguard.labels" (dict "root" . "name" "otel-collector" "component" "infra") | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-2" | nindent 4 }}
+data:
+  config.yaml: |
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+          http:
+            endpoint: 0.0.0.0:4318
+    processors:
+      memory_limiter:
+        check_interval: 1s
+        limit_percentage: 80
+        spike_limit_percentage: 25
+      batch:
+        send_batch_size: 1024
+        timeout: 2s
+    exporters:
+      debug:
+        verbosity: basic
+      {{- with .Values.otelCollector.tracesEndpoint }}
+      otlp/traces:
+        endpoint: {{ . }}
+        tls:
+          insecure: true
+      {{- end }}
+    extensions:
+      health_check:
+        endpoint: 0.0.0.0:13133
+    service:
+      extensions: [health_check]
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [memory_limiter, batch]
+          exporters: [debug{{ if .Values.otelCollector.tracesEndpoint }}, otlp/traces{{ end }}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: otel-collector
+  labels:
+    {{- include "payguard.labels" (dict "root" . "name" "otel-collector" "component" "infra") | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-2" | nindent 4 }}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      {{- include "payguard.selectorLabels" (dict "root" . "name" "otel-collector") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "payguard.labels" (dict "root" . "name" "otel-collector" "component" "infra") | nindent 8 }}
+        payguard.io/egress: restricted
+      annotations:
+        checksum/config: {{ .Values.otelCollector | toYaml | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {{- include "payguard.podSecurityContext" (dict "root" .) | nindent 8 }}
+      containers:
+        - name: otel-collector
+          image: {{ .Values.otelCollector.image }}
+          imagePullPolicy: IfNotPresent
+          args: ["--config=/conf/config.yaml"]
+          ports:
+            - name: otlp-grpc
+              containerPort: 4317
+              protocol: TCP
+            - name: otlp-http
+              containerPort: 4318
+              protocol: TCP
+            - name: health
+              containerPort: 13133
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /
+              port: health
+          readinessProbe:
+            httpGet:
+              path: /
+              port: health
+          resources:
+            {{- toYaml .Values.otelCollector.resources | nindent 12 }}
+          securityContext:
+            {{- include "payguard.containerSecurityContext" (dict "root" .) | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /conf
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: otel-collector
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: otel-collector
+  labels:
+    {{- include "payguard.labels" (dict "root" . "name" "otel-collector" "component" "infra") | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-2" | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "payguard.selectorLabels" (dict "root" . "name" "otel-collector") | nindent 4 }}
+  ports:
+    - name: otlp-grpc
+      port: 4317
+      targetPort: otlp-grpc
+      protocol: TCP
+    - name: otlp-http
+      port: 4318
+      targetPort: otlp-http
+      protocol: TCP
+{{- end }}

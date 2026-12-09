@@ -1,0 +1,24 @@
+# KEDA (chart kedacore/keda 2.21.1), namespace "keda". Watches all namespaces; the PayGuard chart creates
+# ScaledObjects that scale fraud-service and account-service on Kafka consumer-group lag.
+crds:
+  install: true
+watchNamespace: ""
+resources:
+  operator:
+    requests:
+      cpu: 50m
+      memory: 96Mi
+    limits:
+      memory: 512Mi
+  metricServer:
+    requests:
+      cpu: 50m
+      memory: 96Mi
+    limits:
+      memory: 512Mi
+  webhooks:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 256Mi

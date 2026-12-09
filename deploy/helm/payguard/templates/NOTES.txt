@@ -1,0 +1,28 @@
+PayGuard {{ .Chart.AppVersion }} (chart {{ .Chart.Version }}) in namespace {{ .Release.Namespace }}.
+{{- if not .Values.apps.enabled }}
+
+Infrastructure only (apps.enabled=false): Kafka, PostgreSQL, Keycloak, Valkey. Upgrade with apps.enabled=true
+once they are Ready (deploy/k8s/bootstrap.sh does this for you).
+{{- end }}
+
+URLs (one origin, path-based routing through the Gateway API):
+  App           {{ include "payguard.appUrl" . }}/
+  Swagger UI    {{ include "payguard.appUrl" . }}/swagger-ui.html
+  Keycloak      {{ include "payguard.authUrl" . }}/admin/  (user {{ .Values.keycloak.adminUser }}, password in secret {{ include "payguard.secretName" . }})
+  Token issuer  {{ include "payguard.issuer" . }}
+{{- if .Values.monitoring.enabled }}
+  Grafana       {{ include "payguard.appUrl" . }}/grafana/
+{{- end }}
+
+Demo users: alice, bob, carol (customers), analyst, admin; password: local demo value from the realm file.
+
+Watch it come up:
+  kubectl get pods -n {{ .Release.Namespace }} -w
+  kubectl get kafka,kafkatopic,cluster.postgresql.cnpg.io,database.postgresql.cnpg.io -n {{ .Release.Namespace }}
+{{- if .Values.keda.enabled }}
+  kubectl get scaledobject,hpa -n {{ .Release.Namespace }}
+{{- end }}
+
+Smoke test:  helm test {{ .Release.Name }} -n {{ .Release.Namespace }}
+API tests:   newman run postman/PayGuard.postman_collection.json -e postman/environments/kind.postman_environment.json
+Load test:   k6 run -e BASE_URL={{ include "payguard.appUrl" . }} -e KEYCLOAK_URL={{ include "payguard.authUrl" . }} perf/k6/payment-load.js

@@ -1,0 +1,37 @@
+{{- if .Values.apps.enabled }}
+# `helm test payguard -n payguard`: checks the gateway is ready, the realm is served and the API rejects
+# anonymous calls (in-cluster, through the same Services the Gateway API routes use).
+apiVersion: v1
+kind: Pod
+metadata:
+  name: payguard-test-platform
+  labels:
+    {{- include "payguard.labels" (dict "root" . "name" "payguard-test" "component" "test") | nindent 4 }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+    argocd.argoproj.io/hook: Skip
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    {{- include "payguard.podSecurityContext" (dict "root" . "override" (dict "runAsUser" 100 "runAsGroup" 101 "fsGroup" 101)) | nindent 4 }}
+  containers:
+    - name: curl
+      image: {{ .Values.tests.image }}
+      command: ["sh", "-c"]
+      args:
+        - |
+          set -e
+          echo "gateway readiness";  curl -fsS http://api-gateway:8080/actuator/health/readiness
+          echo; echo "realm metadata"; curl -fsS {{ include "payguard.internalIssuer" . }} > /dev/null
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://api-gateway:8080/api/accounts/me)
+          echo "anonymous /api/accounts/me -> ${code}"
+          test "${code}" = "401"
+          echo "web"; curl -fsS http://web:80/healthz
+      resources:
+        requests: { cpu: 10m, memory: 16Mi }
+        limits: { memory: 64Mi }
+      securityContext:
+        {{- include "payguard.containerSecurityContext" (dict "root" .) | nindent 8 }}
+{{- end }}

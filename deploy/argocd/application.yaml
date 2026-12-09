@@ -1,0 +1,63 @@
+# =====================================================================================================
+# Argo CD Application: GitOps deployment of the PayGuard chart (docs/adr/0011-gitops-with-argo-cd.md).
+#
+# Replace repoURL with your fork (or let bootstrap.sh --gitops do it), then:
+#   kubectl apply -f deploy/argocd/application.yaml
+#
+# Prerequisites in the cluster (bootstrap.sh installs them): Gateway API CRDs + Traefik, Strimzi, CloudNativePG,
+# KEDA, the payguard/<service>:local images (kind) or GHCR images (cloud), and the ConfigMap
+# payguard-keycloak-realm created from infra/keycloak/payguard-realm.json.
+# Ordering comes from argocd.argoproj.io/sync-wave annotations in the chart: secrets/config/policies (-3) ->
+# Kafka, PostgreSQL, Keycloak, Valkey (-2) -> topics, databases, gateway (-1) -> services (0) -> KEDA,
+# routes, monitors (1). Argo CD waits for each wave to be Healthy before starting the next.
+# =====================================================================================================
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: payguard
+  namespace: argocd
+  finalizers:
+    # Deleting the Application deletes what it deployed.
+    - resources-finalizer.argocd.argoproj.io
+  labels:
+    app.kubernetes.io/part-of: payguard
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/CHANGE-ME/payguard.git
+    targetRevision: main
+    path: deploy/helm/payguard
+    helm:
+      releaseName: payguard
+      valueFiles:
+        - values.yaml
+        - values-kind.yaml # values-aks.yaml for AKS
+      # One line each so bootstrap.sh --gitops can switch them with sed.
+      parameters:
+        - { name: monitoring.enabled, value: "false" }
+        - { name: ai.enabled, value: "false" }
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: payguard
+  syncPolicy:
+    automated:
+      prune: true # resources removed from Git are removed from the cluster
+      selfHeal: true # manual kubectl changes are reverted to what Git says
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - RespectIgnoreDifferences=true
+      - PruneLast=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 15s
+        factor: 2
+        maxDuration: 5m
+  ignoreDifferences:
+    # KEDA (through its HPAs) owns the replica count of the scaled Deployments.
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/replicas
+  revisionHistoryLimit: 5

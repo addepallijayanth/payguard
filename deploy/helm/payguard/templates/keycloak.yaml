@@ -1,0 +1,139 @@
+{{- if .Values.keycloak.enabled }}
+{{- $kc := .Values.keycloak }}
+# Keycloak 26 in development mode with the PayGuard realm imported at start (ConfigMap {{ $kc.realmConfigMap }},
+# created by deploy/k8s/bootstrap.sh from infra/keycloak/payguard-realm.json).
+#   * Public URL: {{ include "payguard.authUrl" . }} (Gateway API route on the path {{ include "payguard.authPath" . | default "/" }})
+#   * Token issuer: {{ include "payguard.issuer" . }}
+#   * Services fetch JWKS internally from {{ include "payguard.internalIssuer" . }} (backchannel is dynamic)
+# Production: `start` (not start-dev) with an external PostgreSQL database, TLS, 2+ replicas, or the Keycloak
+# Operator.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  labels:
+    {{- include "payguard.labels" (dict "root" . "name" "keycloak" "component" "infra") | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-2" | nindent 4 }}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: Recreate # dev mode keeps its H2 database inside the pod: never run two at once
+  selector:
+    matchLabels:
+      {{- include "payguard.selectorLabels" (dict "root" . "name" "keycloak") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "payguard.labels" (dict "root" . "name" "keycloak" "component" "infra") | nindent 8 }}
+        payguard.io/egress: restricted
+      annotations:
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {{- include "payguard.podSecurityContext" (dict "root" . "override" (dict "runAsUser" 1000 "runAsGroup" 1000 "fsGroup" 1000)) | nindent 8 }}
+      containers:
+        - name: keycloak
+          image: {{ $kc.image }}
+          imagePullPolicy: IfNotPresent
+          args: ["start-dev", "--import-realm"]
+          env:
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              value: {{ $kc.adminUser | quote }}
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "payguard.secretName" . }}
+                  key: keycloakAdminPassword
+            # Full public URL including the path: tokens carry this issuer. The backchannel (JWKS, token endpoint)
+            # stays dynamic so pods can call http://keycloak:8080{{ include "payguard.authPath" . }} directly.
+            - name: KC_HOSTNAME
+              value: {{ include "payguard.authUrl" . | quote }}
+            - name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC
+              value: "true"
+            {{- with include "payguard.authPath" . }}
+            # Served under the same path in the cluster and through the Gateway (no path rewriting needed).
+            - name: KC_HTTP_RELATIVE_PATH
+              value: {{ . | quote }}
+            {{- end }}
+            # Keep health and metrics at /health/* and /metrics on the management port (9000) whatever the path.
+            - name: KC_HTTP_MANAGEMENT_RELATIVE_PATH
+              value: "/"
+            - name: KC_PROXY_HEADERS
+              value: xforwarded
+            - name: KC_HTTP_ENABLED
+              value: "true"
+            - name: KC_HEALTH_ENABLED
+              value: "true"
+            - name: KC_METRICS_ENABLED
+              value: "true"
+            {{- range $key, $value := $kc.extraEnv }}
+            - name: {{ $key }}
+              value: {{ tpl (toString $value) $ | quote }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+            - name: management
+              containerPort: 9000
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /health/started
+              port: management
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: management
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: management
+            periodSeconds: 5
+            failureThreshold: 3
+          resources:
+            {{- toYaml $kc.resources | nindent 12 }}
+          securityContext:
+            # Keycloak re-augments itself on start-dev and keeps its dev database under /opt/keycloak/data, so the
+            # root filesystem cannot be read-only here (a production image built with `kc.sh build` +
+            # `start --optimized` can be).
+            {{- include "payguard.containerSecurityContext" (dict "root" . "override" (dict "readOnlyRootFilesystem" false)) | nindent 12 }}
+          volumeMounts:
+            - name: realm
+              mountPath: /opt/keycloak/data/import
+              readOnly: true
+      volumes:
+        - name: realm
+          configMap:
+            name: {{ $kc.realmConfigMap }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+  labels:
+    {{- include "payguard.labels" (dict "root" . "name" "keycloak" "component" "infra") | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-2" | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "payguard.selectorLabels" (dict "root" . "name" "keycloak") | nindent 4 }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP
+    - name: management
+      port: 9000
+      targetPort: management
+      protocol: TCP
+{{- end }}

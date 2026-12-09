@@ -1,0 +1,24 @@
+# Environment shared by every PayGuard container (envFrom). Values come from .Values.commonEnv (Helm templates
+# allowed) plus the tracing settings derived from otelCollector.enabled. Pods roll automatically when it changes
+# (checksum/env annotation on the pod template).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: payguard-env
+  labels:
+    {{- include "payguard.commonLabels" . | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-3" | nindent 4 }}
+data:
+  {{- range $key, $value := .Values.commonEnv }}
+  {{ $key }}: {{ tpl (toString $value) $ | quote }}
+  {{- end }}
+  {{- if .Values.otelCollector.enabled }}
+  MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: "http://otel-collector:4318/v1/traces"
+  OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318"
+  {{- else }}
+  # No collector in the cluster: switch exporters off instead of logging connection errors.
+  MANAGEMENT_TRACING_EXPORT_ENABLED: "false"
+  OTEL_SDK_DISABLED: "true"
+  OTEL_TRACES_EXPORTER: "none"
+  {{- end }}

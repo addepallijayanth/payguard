@@ -1,0 +1,58 @@
+{{- if and .Values.keda.enabled .Values.kafka.enabled }}
+{{- $keda := .Values.keda }}
+{{- /*
+  KEDA ScaledObjects: scale Kafka consumers on consumer-group lag (the real backlog), not CPU (docs/adr/0013).
+  KEDA creates and owns an HPA per ScaledObject, so these Deployments are rendered without spec.replicas.
+  Pause for maintenance or chaos tests:  kubectl annotate scaledobject fraud-service autoscaling.keda.sh/paused-replicas=0
+*/ -}}
+{{- range $name, $so := $keda.scaledObjects }}
+{{- $svc := get $.Values.services $name | default dict }}
+{{- if eq (include "payguard.serviceEnabled" (dict "root" $ "name" $name "svc" $svc)) "true" }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "payguard.labels" (dict "root" $ "name" $name "component" "app") | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "1" | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $name }}
+  pollingInterval: {{ int $keda.pollingInterval }}
+  cooldownPeriod: {{ int $keda.cooldownPeriod }}
+  minReplicaCount: {{ int $so.minReplicas }}
+  maxReplicaCount: {{ int $so.maxReplicas }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 0
+          policies:
+            - type: Pods
+              value: 2
+              periodSeconds: 30
+        scaleDown:
+          # Avoid flapping (and consumer-group rebalances) when lag oscillates around the threshold.
+          stabilizationWindowSeconds: 120
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 60
+  triggers:
+    - type: kafka
+      metadata:
+        bootstrapServers: {{ printf "%s-kafka-bootstrap.%s.svc:9092" $.Values.kafka.name $.Release.Namespace | quote }}
+        consumerGroup: {{ $so.consumerGroup | quote }}
+        topic: {{ $so.topic | quote }}
+        lagThreshold: {{ $so.lagThreshold | toString | quote }}
+        offsetResetPolicy: earliest
+        # Never more consumers than partitions: extra pods would sit idle without partitions.
+        allowIdleConsumers: "false"
+        version: {{ $keda.kafkaVersion | quote }}
+{{- end }}
+{{- end }}
+{{- end }}

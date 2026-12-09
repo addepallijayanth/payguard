@@ -1,0 +1,36 @@
+# Traefik for a cloud cluster (AKS): a LoadBalancer Service gets one public IP; no hostPorts, no node pinning.
+#   helm upgrade --install traefik traefik/traefik --version 43.1.0 -n traefik --create-namespace \
+#     -f deploy/k8s/values/traefik-cloud.yaml --wait
+# Then point your DNS name (or <ip>.sslip.io) at: kubectl get svc traefik -n traefik
+ports:
+  web:
+    port: 8000
+  websecure:
+    port: 8443
+
+service:
+  enabled: true
+  spec:
+    type: LoadBalancer
+    externalTrafficPolicy: Local # keep client IPs (X-Forwarded-For) for the fraud features
+
+providers:
+  kubernetesGateway:
+    enabled: true
+
+gatewayClass:
+  enabled: true
+  name: traefik
+gateway:
+  enabled: false # the PayGuard chart creates payguard-gateway (HTTP 8000 + HTTPS 8443 listeners)
+
+additionalArguments:
+  - --entryPoints.web.transport.respondingTimeouts.readTimeout=0s
+  - --entryPoints.websecure.transport.respondingTimeouts.readTimeout=0s
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi

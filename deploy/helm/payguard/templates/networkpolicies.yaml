@@ -1,0 +1,334 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $np := .Values.networkPolicy }}
+{{- $nsKey := "kubernetes.io/metadata.name" }}
+{{- /*
+  Zero-trust networking inside the namespace (kind's kindnet enforces NetworkPolicy since kind v0.24):
+    1. default deny: no pod accepts traffic unless a policy below allows it
+    2. restricted egress for PayGuard workloads (label payguard.io/egress=restricted): DNS, the namespace itself
+       and the monitoring namespace only; nothing on the internet. Operator-managed pods (Kafka, PostgreSQL) keep
+       open egress because they talk to the Kubernetes API server.
+    3. explicit allows per workload, by caller (app.kubernetes.io/name) and port
+  Strimzi also generates its own policies for the broker's internal ports (9090/9091) and the operator.
+*/ -}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: payguard-default-deny-ingress
+  labels:
+    {{- include "payguard.commonLabels" . | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-3" | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: payguard-restricted-egress
+  labels:
+    {{- include "payguard.commonLabels" . | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-3" | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      payguard.io/egress: restricted
+  policyTypes: ["Egress"]
+  egress:
+    # DNS to any resolver (CoreDNS, NodeLocal DNSCache).
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    # Everything inside the namespace (Kafka, PostgreSQL, Keycloak, Valkey, other services, the collector).
+    - to:
+        - podSelector: {}
+    # Trace/metrics backends in the monitoring namespace.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{ $nsKey }}: {{ $np.monitoringNamespace }}
+    {{- with $np.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- /* ------------------------------------------------------------------ PayGuard services */}}
+{{- range $name, $svc := .Values.services }}
+{{- if eq (include "payguard.serviceEnabled" (dict "root" $ "name" $name "svc" $svc)) "true" }}
+{{- $cfg := include "payguard.serviceConfig" (dict "root" $ "svc" $svc) | fromYaml }}
+{{- $callers := dig "networkPolicy" "from" (list) $cfg }}
+{{- $peers := list }}
+{{- if has "*" $callers }}
+{{- $peers = append $peers (dict "podSelector" (dict)) }}
+{{- else }}
+{{- range $caller := $callers }}
+{{- $peers = append $peers (dict "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" $caller))) }}
+{{- end }}
+{{- end }}
+{{- if dig "networkPolicy" "fromGatewayController" false $cfg }}
+{{- $peers = append $peers (dict "namespaceSelector" (dict "matchLabels" (dict $nsKey $np.gatewayControllerNamespace))) }}
+{{- end }}
+{{- $scrape := and $.Values.monitoring.enabled $cfg.metricsPath }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-ingress
+  labels:
+    {{- include "payguard.labels" (dict "root" $ "name" $name "component" "app") | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-3" | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "payguard.selectorLabels" (dict "root" $ "name" $name) | nindent 6 }}
+  policyTypes: ["Ingress"]
+  {{- if or $peers $scrape }}
+  ingress:
+    {{- if $peers }}
+    - from:
+        {{- toYaml $peers | nindent 8 }}
+      ports:
+        - port: {{ int $cfg.port }}
+          protocol: TCP
+    {{- end }}
+    {{- if $scrape }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              {{ $nsKey }}: {{ $.Values.monitoring.namespace }}
+      ports:
+        - port: {{ int $cfg.port }}
+          protocol: TCP
+    {{- end }}
+  {{- else }}
+  ingress: []
+  {{- end }}
+{{- end }}
+{{- end }}
+{{- /* ------------------------------------------------------------------ infrastructure */}}
+{{- if .Values.keycloak.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: keycloak-ingress
+  labels:
+    {{- include "payguard.labels" (dict "root" . "name" "keycloak" "component" "infra") | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-3" | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "payguard.selectorLabels" (dict "root" . "name" "keycloak") | nindent 6 }}
+  policyTypes: ["Ingress"]
+  ingress:
+    # Browsers via the Gateway controller; services for JWKS and the copilot's service-account token.
+    - from:
+        - podSelector: {}
+        - namespaceSelector:
+            matchLabels:
+              {{ $nsKey }}: {{ $np.gatewayControllerNamespace }}
+      ports:
+        - port: 8080
+          protocol: TCP
+    {{- if .Values.monitoring.enabled }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              {{ $nsKey }}: {{ .Values.monitoring.namespace }}
+      ports:
+        - port: 9000
+          protocol: TCP
+    {{- end }}
+{{- end }}
+{{- if .Values.valkey.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: valkey-ingress
+  labels:
+    {{- include "payguard.labels" (dict "root" . "name" "valkey" "component" "infra") | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-3" | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "payguard.selectorLabels" (dict "root" . "name" "valkey") | nindent 6 }}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: api-gateway
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: fraud-service
+      ports:
+        - port: 6379
+          protocol: TCP
+{{- end }}
+{{- if .Values.otelCollector.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: otel-collector-ingress
+  labels:
+    {{- include "payguard.labels" (dict "root" . "name" "otel-collector" "component" "infra") | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-3" | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "payguard.selectorLabels" (dict "root" . "name" "otel-collector") | nindent 6 }}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector: {}
+      ports:
+        - port: 4317
+          protocol: TCP
+        - port: 4318
+          protocol: TCP
+{{- end }}
+{{- if .Values.kafka.enabled }}
+---
+# Client access to the brokers' plain listener (Strimzi's generated policy covers the internal ports).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kafka-clients-ingress
+  labels:
+    {{- include "payguard.commonLabels" . | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-3" | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      strimzi.io/cluster: {{ .Values.kafka.name }}
+      strimzi.io/kind: Kafka
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector: {}
+        # KEDA reads consumer-group lag directly from the brokers.
+        - namespaceSelector:
+            matchLabels:
+              {{ $nsKey }}: {{ $np.kedaNamespace }}
+      ports:
+        - port: 9092
+          protocol: TCP
+{{- end }}
+{{- if .Values.postgres.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-ingress
+  labels:
+    {{- include "payguard.commonLabels" . | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-3" | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      cnpg.io/cluster: {{ .Values.postgres.name }}
+  policyTypes: ["Ingress"]
+  ingress:
+    # Only services that own a database.
+    - from:
+        {{- range $name, $svc := .Values.services }}
+        {{- if $svc.datasource }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ $name }}
+        {{- end }}
+        {{- end }}
+      ports:
+        - port: 5432
+          protocol: TCP
+    # Instance-to-instance replication (instances > 1).
+    - from:
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: {{ .Values.postgres.name }}
+      ports:
+        - port: 5432
+          protocol: TCP
+        - port: 8000
+          protocol: TCP
+    # The CloudNativePG operator polls each instance's status endpoint (8000).
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              {{ $nsKey }}: {{ $np.cnpgNamespace }}
+      ports:
+        - port: 8000
+          protocol: TCP
+        - port: 5432
+          protocol: TCP
+    {{- if .Values.monitoring.enabled }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              {{ $nsKey }}: {{ .Values.monitoring.namespace }}
+      ports:
+        - port: 9187
+          protocol: TCP
+    {{- end }}
+{{- end }}
+{{- if .Values.ai.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ollama-ingress
+  labels:
+    {{- include "payguard.labels" (dict "root" . "name" "ollama" "component" "infra") | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-3" | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "payguard.selectorLabels" (dict "root" . "name" "ollama") | nindent 6 }}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ai-copilot-service
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ollama-pull
+      ports:
+        - port: 11434
+          protocol: TCP
+{{- end }}
+{{- if and .Values.monitoring.enabled .Values.kafka.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kafka-exporter-ingress
+  labels:
+    {{- include "payguard.labels" (dict "root" . "name" "kafka-exporter" "component" "infra") | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-3" | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "payguard.selectorLabels" (dict "root" . "name" "kafka-exporter") | nindent 6 }}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              {{ $nsKey }}: {{ .Values.monitoring.namespace }}
+      ports:
+        - port: 9308
+          protocol: TCP
+{{- end }}
+{{- end }}

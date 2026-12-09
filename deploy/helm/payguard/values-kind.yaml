@@ -1,0 +1,71 @@
+# =====================================================================================================
+# kind (local Kubernetes on a laptop). Used by deploy/k8s/bootstrap.sh together with values.yaml:
+#   helm upgrade --install payguard deploy/helm/payguard -n payguard --create-namespace -f deploy/helm/payguard/values-kind.yaml
+#
+# Images: payguard/<service>:local, built by `docker compose build` and copied into the node with
+# `kind load docker-image` (never pulled, so pullPolicy stays IfNotPresent with a non-"latest" tag).
+# Resource requests are trimmed so the whole platform schedules on one node with ~8 GB for Docker.
+# =====================================================================================================
+global:
+  # Browsers only give keycloak-js the Web Crypto API (PKCE) on https:// or http://localhost, so the kind setup
+  # serves everything from http://localhost (kind maps host port 80 to Traefik) with path-based routing.
+  publicUrl: http://localhost
+  authPath: /auth
+  image:
+    repositoryPrefix: payguard/
+    tag: local
+    pullPolicy: IfNotPresent
+  topologySpread: false # single node
+
+runtimeDefaults:
+  java:
+    resources:
+      requests: { cpu: 50m, memory: 384Mi }
+      limits: { memory: 768Mi }
+  python:
+    resources:
+      requests: { cpu: 50m, memory: 256Mi }
+      limits: { memory: 768Mi }
+
+kafka:
+  nodePool:
+    storage:
+      type: persistent-claim
+      size: 5Gi
+      deleteClaim: true
+    resources:
+      requests: { cpu: 200m, memory: 896Mi }
+      limits: { memory: 1280Mi }
+    jvmOptions:
+      "-Xms": 384m
+      "-Xmx": 640m
+
+postgres:
+  instances: 1
+  storage:
+    size: 2Gi
+  resources:
+    requests: { cpu: 50m, memory: 192Mi }
+    limits: { memory: 768Mi }
+
+keycloak:
+  resources:
+    requests: { cpu: 100m, memory: 512Mi }
+    limits: { memory: 1Gi }
+
+ollama:
+  resources:
+    requests: { cpu: 250m, memory: 2560Mi }
+    limits: { memory: 5Gi }
+
+gateway:
+  className: traefik
+  listenerPort: 8000 # Traefik "web" entryPoint port (published on host port 80 through the kind node)
+  hostnames: [] # any Host header: http://localhost and http://127.0.0.1 both reach the cluster
+
+networkPolicy:
+  enabled: true
+  gatewayControllerNamespace: traefik
+
+keda:
+  enabled: true

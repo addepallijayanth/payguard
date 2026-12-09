@@ -1,0 +1,61 @@
+{{- if and .Values.simulator.enabled .Values.apps.enabled }}
+{{- $s := .Values.simulator }}
+# One-off traffic generator (tools/simulator): realistic payments with injected fraud patterns, through the
+# gateway, as cust01..cust20. A new Job (and name) per Helm revision; finished Jobs are cleaned up after a day.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: simulator-r{{ .Release.Revision }}
+  labels:
+    {{- include "payguard.labels" (dict "root" . "name" "simulator" "component" "job") | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "2" | nindent 4 }}
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        {{- include "payguard.labels" (dict "root" . "name" "simulator" "component" "job") | nindent 8 }}
+        payguard.io/egress: restricted
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {{- include "payguard.podSecurityContext" (dict "root" .) | nindent 8 }}
+      containers:
+        - name: simulator
+          image: {{ include "payguard.image" (dict "root" . "name" "simulator" "image" $s.image) }}
+          imagePullPolicy: {{ .Values.global.image.pullPolicy }}
+          args:
+            - --base-url
+            - http://api-gateway:8080
+            - --keycloak-url
+            - {{ printf "http://keycloak:8080%s" (include "payguard.authPath" .) | quote }}
+            - --tps
+            - {{ $s.tps | toString | quote }}
+            - --duration
+            - {{ $s.durationSeconds | int | toString | quote }}
+            - --scenario
+            - {{ $s.scenario | quote }}
+            - --fraud-rate
+            - {{ $s.fraudRate | toString | quote }}
+          env:
+            - name: PAYGUARD_DEMO_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "payguard.secretName" . }}
+                  key: demoPassword
+          resources:
+            {{- toYaml $s.resources | nindent 12 }}
+          securityContext:
+            {{- include "payguard.containerSecurityContext" (dict "root" .) | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+{{- end }}

@@ -1,0 +1,4 @@
+# k6 writes summaries here (perf/k6/*.js handleSummary). Keep the folder, ignore the results;
+# copy a result you want to keep next to the README if you need it in Git.
+*
+!.gitignore

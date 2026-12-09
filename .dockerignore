@@ -1,0 +1,13 @@
+# Build context for the Java images is the repository root; send only what Maven needs.
+**
+!pom.xml
+!libs/**
+!services/account-service/**
+!services/payment-service/**
+!services/case-service/**
+!services/notification-service/**
+!services/api-gateway/**
+!services/ai-copilot-service/**
+**/target/**
+**/.idea/**
+**/*.iml

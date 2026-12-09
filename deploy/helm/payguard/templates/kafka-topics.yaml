@@ -1,0 +1,30 @@
+{{- if .Values.kafka.enabled }}
+{{- $k := .Values.kafka }}
+{{- /*
+  The 7 PayGuard topics (docs/contracts.md section 7) plus their dead-letter twins: 14 KafkaTopics, reconciled
+  by the Strimzi Topic Operator. Kubernetes names must be lowercase DNS names, so metadata.name is derived from
+  the topic (dots -> dashes, DLT -> dlt) and spec.topicName carries the real Kafka name.
+*/ -}}
+{{- range $topic := $k.topics.names }}
+{{- range $suffix := list "" ".DLT" }}
+{{- $topicName := printf "%s%s" $topic $suffix }}
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: {{ $topicName | replace "." "-" | lower }}
+  labels:
+    strimzi.io/cluster: {{ $k.name }}
+    {{- include "payguard.commonLabels" $ | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-1" | nindent 4 }}
+spec:
+  topicName: {{ $topicName }}
+  partitions: {{ int $k.topics.partitions }}
+  replicas: {{ int $k.topics.replicas }}
+  config:
+    retention.ms: {{ (eq $suffix ".DLT") | ternary $k.topics.dltRetentionMs $k.topics.retentionMs | int64 }}
+    min.insync.replicas: {{ min (int $k.topics.replicas) 2 }}
+{{- end }}
+{{- end }}
+{{- end }}

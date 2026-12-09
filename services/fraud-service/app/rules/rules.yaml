@@ -1,0 +1,42 @@
+# Default fraud rules (contracts section 9). Same shape as GET/PUT /api/fraud/rules.
+# Expressions use a safe subset of Python syntax (validated with an AST whitelist, never eval):
+#   and / or / not, == != < <= > >=, in / not in, + - * /, numbers, strings, [lists].
+# Available names: the 18 model features plus amount_major, country, channel,
+# merchant_category and blocked_countries.
+# Runtime edits (PUT /api/fraud/rules) are stored in Redis key `fraud:rules` and override this file.
+version: 1
+thresholds:
+  review: 0.30
+  decline: 0.80
+blockedCountries: [KP, IR, SY, CU]
+rules:
+  - id: VELOCITY_BURST
+    description: More than 5 payments from the account in the last minute
+    when: velocity_1m > 5
+    action: REVIEW
+    enabled: true
+  - id: LARGE_AMOUNT_NEW_BENEFICIARY
+    description: Amount over 10x the customer's average to a first-time beneficiary
+    when: amount_to_avg_ratio > 10 and is_new_beneficiary == 1
+    action: REVIEW
+    enabled: true
+  - id: BLOCKED_COUNTRY
+    description: Payment initiated from a sanctioned or blocked country
+    when: country in blocked_countries
+    action: DECLINE
+    enabled: true
+  - id: IMPOSSIBLE_TRAVEL
+    description: Country changed within an hour of the previous payment
+    when: impossible_travel == 1
+    action: DECLINE
+    enabled: true
+  - id: DEVICE_MULE_RING
+    description: Device shared by 4 or more accounts (possible mule ring)
+    when: device_account_count >= 4
+    action: REVIEW
+    enabled: true
+  - id: HIGH_VALUE
+    description: Payment above 500,000 in major currency units
+    when: amount_major > 500000
+    action: REVIEW
+    enabled: true

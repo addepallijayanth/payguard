@@ -1,0 +1,12 @@
+# CloudNativePG operator (chart cnpg/cloudnative-pg 0.29.2, operator 1.30.2), namespace "cnpg-system".
+# The chart installs the CRDs (Cluster, Database, Pooler, Backup, ...) and a cluster-wide operator.
+crds:
+  create: true
+config:
+  clusterWide: true
+resources:
+  requests:
+    cpu: 50m
+    memory: 96Mi
+  limits:
+    memory: 256Mi

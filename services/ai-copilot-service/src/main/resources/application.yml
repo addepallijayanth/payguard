@@ -1,0 +1,124 @@
+spring:
+  application:
+    name: ai-copilot-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:5432/payguard_copilot
+    username: copilot_svc
+    password: copilot_pw
+  flyway:
+    locations: classpath:db/migration
+  mvc:
+    async:
+      request-timeout: 5m   # streaming chat responses
+  ai:
+    # Which provider backs ChatClient: "ollama" (local, free, private) or "openai" (any OpenAI-compatible API)
+    model:
+      chat: ${PAYGUARD_AI_PROVIDER:ollama}
+      embedding: ollama
+      image: none
+      audio:
+        speech: none
+        transcription: none
+      moderation: none
+    ollama:
+      base-url: http://localhost:11434
+      init:
+        pull-model-strategy: never   # models are pulled by the ollama-pull container
+      chat:
+        model: ${PAYGUARD_AI_CHAT_MODEL:llama3.2:3b}
+        temperature: 0.2
+        options:   # older property layout, kept for compatibility
+          model: ${PAYGUARD_AI_CHAT_MODEL:llama3.2:3b}
+          temperature: 0.2
+      embedding:
+        model: ${PAYGUARD_AI_EMBEDDING_MODEL:nomic-embed-text}
+        options:
+          model: ${PAYGUARD_AI_EMBEDDING_MODEL:nomic-embed-text}
+    openai:
+      # Placeholder so the OpenAI client can start; set OPENAI_API_KEY (and base-url) to use a hosted model,
+      # e.g. Groq's free tier: base-url https://api.groq.com/openai, model llama-3.3-70b-versatile.
+      api-key: ${OPENAI_API_KEY:not-configured}
+      base-url: ${OPENAI_BASE_URL:https://api.openai.com}
+      chat:
+        model: ${OPENAI_CHAT_MODEL:gpt-5-mini}
+    vectorstore:
+      pgvector:
+        initialize-schema: true
+        dimensions: 768          # nomic-embed-text
+        index-type: HNSW
+        distance-type: COSINE_DISTANCE
+        table-name: vector_store
+    mcp:
+      server:
+        name: payguard
+        version: 1.0.0
+        type: SYNC
+        protocol: STREAMABLE
+        instructions: "Read-only PayGuard fraud-investigation tools: cases, payments, accounts, linked accounts, platform KPIs and playbooks."
+
+server:
+  port: 8085
+  shutdown: graceful
+  forward-headers-strategy: framework
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4318/v1/traces
+  otlp:
+    metrics:
+      export:
+        enabled: false
+
+logging:
+  pattern:
+    correlation: "[${spring.application.name:},%X{traceId:-},%X{spanId:-},%X{correlationId:-}] "
+
+payguard:
+  security:
+    jwk-set-uri: http://localhost:8180/realms/payguard/protocol/openid-connect/certs
+    issuer: http://localhost:8180/realms/payguard
+    audience: payguard-api
+    default-chain: false   # see CopilotSecurityConfig (JWT for /api, API key for /mcp)
+  copilot:
+    provider: ${PAYGUARD_AI_PROVIDER:ollama}
+    chat-model: ${PAYGUARD_AI_CHAT_MODEL:llama3.2:3b}
+    embedding-model: ${PAYGUARD_AI_EMBEDDING_MODEL:nomic-embed-text}
+    ollama-base-url: ${spring.ai.ollama.base-url}
+    mcp-api-key: dev-only-mcp-key-change-me
+    service-client-id: payguard-copilot
+    service-client-secret: dev-only-copilot-secret
+    token-uri: http://localhost:8180/realms/payguard/protocol/openid-connect/token
+    retrieval-top-k: 4
+    similarity-threshold: 0.45
+    clients:
+      case-service-url: http://localhost:8083
+      payment-service-url: http://localhost:8081
+      account-service-url: http://localhost:8082
+      fraud-service-url: http://localhost:8000
+
+springdoc:
+  swagger-ui:
+    oauth:
+      client-id: payguard-web
+      use-pkce-with-authorization-code-grant: true
+      scopes: openid

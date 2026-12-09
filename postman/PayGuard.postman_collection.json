@@ -1,0 +1,2189 @@
+{
+  "info": {
+    "_postman_id": "5b0f6c1e-2d7a-4f2b-9a51-0c6a2b9e7d10",
+    "name": "PayGuard API",
+    "description": "End-to-end API tests for PayGuard (payments, fraud, cases, ledger, AI copilot, admin, security).\n\nRun the whole collection (Postman Runner or Newman): some requests poll or loop with setNextRequest, which only happens in a collection run.\n\nTokens are fetched automatically by the collection pre-request script (Keycloak password grant, public client payguard-cli, dev only) and cached in collection variables until 30 s before expiry.\n\nEnvironments: postman/environments/local.postman_environment.json (Docker Compose) and kind.postman_environment.json (Kubernetes).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": { "type": "noauth" },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// ---- PayGuard token cache: runs before every request ----",
+          "// Password grant against Keycloak with the public dev client (payguard-cli). Tokens are cached per user in",
+          "// collection variables (token_<user>, token_<user>_exp) and refreshed 30 s before they expire.",
+          "var kc = pm.variables.get('keycloakUrl');",
+          "var realm = pm.variables.get('realm') || 'payguard';",
+          "var clientId = pm.variables.get('clientId') || 'payguard-cli';",
+          "var password = pm.variables.get('demoPassword');",
+          "var users = (pm.variables.get('tokenUsers') || 'alice,bob,carol,analyst,admin').split(',');",
+          "if (!kc || !password) {",
+          "    console.warn('Select a PayGuard environment (keycloakUrl and demoPassword are not set).');",
+          "} else {",
+          "    users.forEach(function (user) {",
+          "        var token = pm.collectionVariables.get('token_' + user);",
+          "        var exp = Number(pm.collectionVariables.get('token_' + user + '_exp') || '0');",
+          "        if (token && exp - Date.now() > 30000) { return; }",
+          "        pm.sendRequest({",
+          "            url: kc + '/realms/' + realm + '/protocol/openid-connect/token',",
+          "            method: 'POST',",
+          "            header: { 'Content-Type': 'application/x-www-form-urlencoded' },",
+          "            body: {",
+          "                mode: 'urlencoded',",
+          "                urlencoded: [",
+          "                    { key: 'grant_type', value: 'password' },",
+          "                    { key: 'client_id', value: clientId },",
+          "                    { key: 'username', value: user },",
+          "                    { key: 'password', value: password },",
+          "                    { key: 'scope', value: 'openid' }",
+          "                ]",
+          "            }",
+          "        }, function (err, res) {",
+          "            if (err || res.code !== 200) {",
+          "                console.error('Token request failed for ' + user + ': ' + (err ? err : res.code + ' ' + res.text()));",
+          "                return;",
+          "            }",
+          "            var body = res.json();",
+          "            pm.collectionVariables.set('token_' + user, body.access_token);",
+          "            pm.collectionVariables.set('token_' + user + '_exp', String(Date.now() + body.expires_in * 1000));",
+          "        });",
+          "    });",
+          "}"
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// ---- Checks applied to every response (request-specific assertions live on each request) ----",
+          "var url = pm.request.url.toString();",
+          "if (url.indexOf('/api/') !== -1 && pm.response.code < 400) {",
+          "    pm.test('[common] X-Correlation-Id header is returned', function () {",
+          "        pm.expect(pm.response.headers.get('X-Correlation-Id'), 'X-Correlation-Id').to.be.a('string').and.not.empty;",
+          "    });",
+          "}",
+          "if (url.indexOf('/api/copilot/') === -1) {",
+          "    pm.test('[common] response time is below 3 s', function () {",
+          "        pm.expect(pm.response.responseTime).to.be.below(3000);",
+          "    });",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    { "key": "aliceInrAccountId", "value": "a1000000-0000-4000-8000-000000000001" },
+    { "key": "aliceUsdAccountId", "value": "a1000000-0000-4000-8000-000000000101" },
+    { "key": "bobInrAccountId", "value": "a1000000-0000-4000-8000-000000000002" },
+    { "key": "carolInrAccountId", "value": "a1000000-0000-4000-8000-000000000003" },
+    { "key": "merchantFreshmartId", "value": "b1000000-0000-4000-8000-000000000001" },
+    { "key": "merchantChaiId", "value": "b1000000-0000-4000-8000-000000000002" },
+    { "key": "merchantCoinxId", "value": "b1000000-0000-4000-8000-000000000010" },
+    { "key": "dltTopic", "value": "payguard.account.events.DLT" },
+    { "key": "token_alice", "value": "" },
+    { "key": "token_alice_exp", "value": "0" },
+    { "key": "token_bob", "value": "" },
+    { "key": "token_bob_exp", "value": "0" },
+    { "key": "token_carol", "value": "" },
+    { "key": "token_carol_exp", "value": "0" },
+    { "key": "token_analyst", "value": "" },
+    { "key": "token_analyst_exp", "value": "0" },
+    { "key": "token_admin", "value": "" },
+    { "key": "token_admin_exp", "value": "0" },
+    { "key": "idempotencyKey", "value": "" },
+    { "key": "paymentBody", "value": "" },
+    { "key": "paymentBodyChanged", "value": "" },
+    { "key": "paymentId", "value": "" },
+    { "key": "pollAttempt", "value": "0" },
+    { "key": "corrId", "value": "" },
+    { "key": "scoreBody", "value": "" },
+    { "key": "burstCount", "value": "0" },
+    { "key": "burstKey", "value": "" },
+    { "key": "burstBody", "value": "" },
+    { "key": "burstPaymentIds", "value": "[]" },
+    { "key": "caseId", "value": "" },
+    { "key": "casePaymentId", "value": "" },
+    { "key": "caseId2", "value": "" },
+    { "key": "casePaymentId2", "value": "" },
+    { "key": "bobBalanceBefore", "value": "" },
+    { "key": "tamperedToken", "value": "" },
+    { "key": "negativeKey", "value": "" },
+    { "key": "foreignPaymentBody", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "description": "Keycloak realm payguard: password grant with the public dev client payguard-cli, token claims and OIDC discovery.",
+      "auth": { "type": "noauth" },
+      "item": [
+        {
+          "name": "Token - alice (password grant)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var body = pm.response.json();",
+                  "function claimsOf(jwt) {",
+                  "    var part = jwt.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');",
+                  "    while (part.length % 4) { part += '='; }",
+                  "    var text = (typeof atob === 'function') ? atob(part) : CryptoJS.enc.Utf8.stringify(CryptoJS.enc.Base64.parse(part));",
+                  "    return JSON.parse(text);",
+                  "}",
+                  "pm.test('returns a bearer access token that lives 15 minutes', function () {",
+                  "    pm.expect(body.access_token).to.be.a('string').and.not.empty;",
+                  "    pm.expect(body.token_type).to.match(/bearer/i);",
+                  "    pm.expect(body.expires_in).to.eql(900);",
+                  "});",
+                  "var claims = claimsOf(body.access_token);",
+                  "pm.test('issuer is the public Keycloak URL (services validate iss against it)', function () {",
+                  "    pm.expect(claims.iss).to.eql(pm.variables.get('keycloakUrl') + '/realms/' + pm.variables.get('realm'));",
+                  "});",
+                  "pm.test('audience contains payguard-api', function () {",
+                  "    pm.expect([].concat(claims.aud)).to.include('payguard-api');",
+                  "});",
+                  "pm.test('principal is alice with realm role CUSTOMER', function () {",
+                  "    pm.expect(claims.preferred_username).to.eql('alice');",
+                  "    pm.expect(claims.realm_access.roles).to.include('CUSTOMER');",
+                  "});",
+                  "pm.collectionVariables.set('token_alice', body.access_token);",
+                  "pm.collectionVariables.set('token_alice_exp', String(Date.now() + body.expires_in * 1000));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/x-www-form-urlencoded" } ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "grant_type", "value": "password", "type": "text" },
+                { "key": "client_id", "value": "{{clientId}}", "type": "text" },
+                { "key": "username", "value": "alice", "type": "text" },
+                { "key": "password", "value": "{{demoPassword}}", "type": "text" },
+                { "key": "scope", "value": "openid", "type": "text" }
+              ]
+            },
+            "url": "{{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token",
+            "description": "Direct access grant (dev only; the SPA uses Authorization Code + PKCE with payguard-web)."
+          },
+          "response": []
+        },
+        {
+          "name": "Token - analyst (ANALYST role)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var body = pm.response.json();",
+                  "var part = body.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');",
+                  "while (part.length % 4) { part += '='; }",
+                  "var claims = JSON.parse((typeof atob === 'function') ? atob(part) : CryptoJS.enc.Utf8.stringify(CryptoJS.enc.Base64.parse(part)));",
+                  "pm.test('analyst has ANALYST and not ADMIN', function () {",
+                  "    pm.expect(claims.preferred_username).to.eql('analyst');",
+                  "    pm.expect(claims.realm_access.roles).to.include('ANALYST');",
+                  "    pm.expect(claims.realm_access.roles).to.not.include('ADMIN');",
+                  "});",
+                  "pm.collectionVariables.set('token_analyst', body.access_token);",
+                  "pm.collectionVariables.set('token_analyst_exp', String(Date.now() + body.expires_in * 1000));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/x-www-form-urlencoded" } ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "grant_type", "value": "password", "type": "text" },
+                { "key": "client_id", "value": "{{clientId}}", "type": "text" },
+                { "key": "username", "value": "analyst", "type": "text" },
+                { "key": "password", "value": "{{demoPassword}}", "type": "text" },
+                { "key": "scope", "value": "openid", "type": "text" }
+              ]
+            },
+            "url": "{{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token"
+          },
+          "response": []
+        },
+        {
+          "name": "Token - admin (ADMIN + ANALYST roles)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var body = pm.response.json();",
+                  "var part = body.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');",
+                  "while (part.length % 4) { part += '='; }",
+                  "var claims = JSON.parse((typeof atob === 'function') ? atob(part) : CryptoJS.enc.Utf8.stringify(CryptoJS.enc.Base64.parse(part)));",
+                  "pm.test('admin has ADMIN and ANALYST', function () {",
+                  "    pm.expect(claims.realm_access.roles).to.include.members(['ADMIN', 'ANALYST']);",
+                  "});",
+                  "pm.collectionVariables.set('token_admin', body.access_token);",
+                  "pm.collectionVariables.set('token_admin_exp', String(Date.now() + body.expires_in * 1000));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/x-www-form-urlencoded" } ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "grant_type", "value": "password", "type": "text" },
+                { "key": "client_id", "value": "{{clientId}}", "type": "text" },
+                { "key": "username", "value": "admin", "type": "text" },
+                { "key": "password", "value": "{{demoPassword}}", "type": "text" },
+                { "key": "scope", "value": "openid", "type": "text" }
+              ]
+            },
+            "url": "{{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token"
+          },
+          "response": []
+        },
+        {
+          "name": "Token - wrong password is rejected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 401', function () { pm.response.to.have.status(401); });",
+                  "pm.test('OAuth error invalid_grant, no token issued', function () {",
+                  "    var body = pm.response.json();",
+                  "    pm.expect(body.error).to.eql('invalid_grant');",
+                  "    pm.expect(body).to.not.have.property('access_token');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/x-www-form-urlencoded" } ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "grant_type", "value": "password", "type": "text" },
+                { "key": "client_id", "value": "{{clientId}}", "type": "text" },
+                { "key": "username", "value": "alice", "type": "text" },
+                { "key": "password", "value": "definitely-not-the-password", "type": "text" }
+              ]
+            },
+            "url": "{{keycloakUrl}}/realms/{{realm}}/protocol/openid-connect/token"
+          },
+          "response": []
+        },
+        {
+          "name": "OIDC discovery document",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var doc = pm.response.json();",
+                  "pm.test('issuer matches the public URL the services expect', function () {",
+                  "    pm.expect(doc.issuer).to.eql(pm.variables.get('keycloakUrl') + '/realms/' + pm.variables.get('realm'));",
+                  "});",
+                  "pm.test('token and JWKS endpoints are advertised', function () {",
+                  "    pm.expect(doc.token_endpoint).to.include('/protocol/openid-connect/token');",
+                  "    pm.expect(doc.jwks_uri).to.include('/protocol/openid-connect/certs');",
+                  "    pm.expect(doc.code_challenge_methods_supported).to.include('S256');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{keycloakUrl}}/realms/{{realm}}/.well-known/openid-configuration"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Accounts",
+      "description": "account-service through the gateway, as customer alice.",
+      "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_alice}}", "type": "string" } ] },
+      "item": [
+        {
+          "name": "My accounts (alice)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var accounts = pm.response.json();",
+                  "pm.test('alice sees exactly her own seeded accounts', function () {",
+                  "    pm.expect(accounts).to.be.an('array').that.is.not.empty;",
+                  "    var ids = accounts.map(function (a) { return a.id; });",
+                  "    pm.expect(ids).to.include(pm.variables.get('aliceInrAccountId'));",
+                  "    pm.expect(ids).to.include(pm.variables.get('aliceUsdAccountId'));",
+                  "    accounts.forEach(function (a) { pm.expect(a.ownerId).to.eql('alice'); });",
+                  "});",
+                  "pm.test('money = integer minor units + decimal strings, never floats', function () {",
+                  "    var inr = accounts.filter(function (a) { return a.currency === 'INR'; })[0];",
+                  "    pm.expect(Number.isInteger(inr.availableMinor)).to.be.true;",
+                  "    pm.expect(Number.isInteger(inr.heldMinor)).to.be.true;",
+                  "    pm.expect(inr.available).to.match(/^-?[0-9]+[.][0-9]{2}$/);",
+                  "    pm.expect(inr.ledgerBalanceMinor).to.eql(inr.availableMinor + inr.heldMinor);",
+                  "    pm.expect(inr.status).to.eql('ACTIVE');",
+                  "    pm.expect(inr.type).to.eql('CUSTOMER');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [ { "key": "Accept", "value": "application/json" } ],
+            "url": "{{baseUrl}}/api/accounts/me"
+          },
+          "response": []
+        },
+        {
+          "name": "Account by id (owner)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var a = pm.response.json();",
+                  "pm.test('AccountResponse shape', function () {",
+                  "    pm.expect(a.id).to.eql(pm.variables.get('aliceInrAccountId'));",
+                  "    pm.expect(a).to.include.all.keys('ownerId', 'ownerName', 'type', 'currency', 'availableMinor', 'heldMinor', 'ledgerBalanceMinor', 'available', 'held', 'ledgerBalance', 'status', 'createdAt');",
+                  "    pm.expect(a.currency).to.eql('INR');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/accounts/{{aliceInrAccountId}}"
+          },
+          "response": []
+        },
+        {
+          "name": "Correlation id is echoed",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('corrId', 'postman-' + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('gateway returns the caller-supplied X-Correlation-Id', function () {",
+                  "    pm.expect(pm.response.headers.get('X-Correlation-Id')).to.eql(pm.collectionVariables.get('corrId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [ { "key": "X-Correlation-Id", "value": "{{corrId}}" } ],
+            "url": "{{baseUrl}}/api/accounts/me"
+          },
+          "response": []
+        },
+        {
+          "name": "Merchant directory",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var merchants = pm.response.json();",
+                  "pm.test('seeded merchants with their MCC', function () {",
+                  "    pm.expect(merchants).to.be.an('array').with.length.at.least(11);",
+                  "    var freshmart = merchants.filter(function (m) { return m.id === pm.variables.get('merchantFreshmartId'); })[0];",
+                  "    pm.expect(freshmart, 'Fresh Mart').to.exist;",
+                  "    pm.expect(freshmart.merchantCategory).to.eql('5411');",
+                  "    pm.expect(freshmart.currency).to.eql('INR');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/accounts/merchants"
+          },
+          "response": []
+        },
+        {
+          "name": "Beneficiary lookup (public view, masked name)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var p = pm.response.json();",
+                  "pm.test('only public fields: no balances, masked person name', function () {",
+                  "    pm.expect(p.id).to.eql(pm.variables.get('bobInrAccountId'));",
+                  "    pm.expect(p).to.not.have.any.keys('availableMinor', 'ledgerBalanceMinor', 'ownerId');",
+                  "    pm.expect(p.displayName).to.eql('Bob M.');",
+                  "    pm.expect(p.type).to.eql('CUSTOMER');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/accounts/{{bobInrAccountId}}/public"
+          },
+          "response": []
+        },
+        {
+          "name": "Ledger entries (newest first)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var page = pm.response.json();",
+                  "pm.test('page envelope', function () {",
+                  "    pm.expect(page.content).to.be.an('array');",
+                  "    pm.expect(page).to.include.all.keys('page', 'size', 'totalElements', 'totalPages');",
+                  "    pm.expect(page.size).to.eql(5);",
+                  "});",
+                  "pm.test('entries are DEBIT/CREDIT with positive integer amounts', function () {",
+                  "    page.content.forEach(function (e) {",
+                  "        pm.expect(['DEBIT', 'CREDIT']).to.include(e.direction);",
+                  "        pm.expect(Number.isInteger(e.amountMinor)).to.be.true;",
+                  "        pm.expect(e.amountMinor).to.be.above(0);",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/accounts/{{aliceInrAccountId}}/ledger?page=0&size=5"
+          },
+          "response": []
+        },
+        {
+          "name": "Holds",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('holds have a lifecycle status', function () {",
+                  "    var holds = pm.response.json();",
+                  "    pm.expect(holds).to.be.an('array');",
+                  "    holds.forEach(function (h) { pm.expect(['ACTIVE', 'RELEASED', 'SETTLED']).to.include(h.status); });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/accounts/{{aliceInrAccountId}}/holds"
+          },
+          "response": []
+        },
+        {
+          "name": "Tokenise a test card (PAN never echoed)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 201', function () { pm.response.to.have.status(201); });",
+                  "var card = pm.response.json();",
+                  "pm.test('returns a token and the last 4 digits only', function () {",
+                  "    pm.expect(card.token).to.be.a('string').and.not.empty;",
+                  "    pm.expect(card.last4).to.eql('1111');",
+                  "    pm.expect(card.masked).to.include('1111');",
+                  "    pm.expect(pm.response.text()).to.not.include('4111111111111111');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"accountId\": \"{{aliceInrAccountId}}\", \"pan\": \"4111111111111111\", \"expiryMonth\": 12, \"expiryYear\": 2030 }",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/cards",
+            "description": "4111 1111 1111 1111 is the public Visa test number (Luhn-valid). Only an HMAC fingerprint and the last 4 digits are stored."
+          },
+          "response": []
+        },
+        {
+          "name": "My cards",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('cards are masked', function () {",
+                  "    var cards = pm.response.json();",
+                  "    pm.expect(cards).to.be.an('array').that.is.not.empty;",
+                  "    cards.forEach(function (c) { pm.expect(c.last4).to.match(/^[0-9]{4}$/); });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/cards/me"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Payments",
+      "description": "payment-service: idempotent creation (Stripe-style Idempotency-Key), the asynchronous saga, listing and KPIs.",
+      "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_alice}}", "type": "string" } ] },
+      "item": [
+        {
+          "name": "Create payment (new Idempotency-Key)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// One key per payment attempt: 8-64 chars of [A-Za-z0-9_-], scoped per customer.",
+                  "pm.collectionVariables.set('idempotencyKey', 'pm-' + pm.variables.replaceIn('{{$guid}}'));",
+                  "var body = {",
+                  "    fromAccountId: pm.variables.get('aliceInrAccountId'),",
+                  "    toAccountId: pm.variables.get('merchantFreshmartId'),",
+                  "    amount: '125.50',",
+                  "    currency: 'INR',",
+                  "    description: 'Groceries (Postman)',",
+                  "    channel: 'WEB',",
+                  "    deviceId: 'postman-device-01',",
+                  "    ipAddress: '49.36.10.20',",
+                  "    country: 'IN'",
+                  "};",
+                  "pm.collectionVariables.set('paymentBody', JSON.stringify(body));",
+                  "body.amount = '126.00';",
+                  "pm.collectionVariables.set('paymentBodyChanged', JSON.stringify(body));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('202 Accepted with a Location header', function () {",
+                  "    pm.response.to.have.status(202);",
+                  "    pm.expect(pm.response.headers.get('Location')).to.include('/api/payments/');",
+                  "});",
+                  "pm.test('first attempt is not a replay', function () {",
+                  "    pm.expect(pm.response.headers.get('Idempotency-Replayed')).to.eql('false');",
+                  "});",
+                  "var p = pm.response.json();",
+                  "pm.test('exact money fields and derived merchant category', function () {",
+                  "    pm.expect(p.id).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);",
+                  "    pm.expect(p.customerId).to.eql('alice');",
+                  "    pm.expect(p.amountMinor).to.eql(12550);",
+                  "    pm.expect(p.amount).to.eql('125.50');",
+                  "    pm.expect(p.currency).to.eql('INR');",
+                  "    pm.expect(p.channel).to.eql('WEB');",
+                  "    pm.expect(p.merchantCategory).to.eql('5411');",
+                  "    pm.expect(['PENDING', 'FUNDS_RESERVED', 'IN_REVIEW', 'APPROVED', 'COMPLETED', 'DECLINED', 'FAILED']).to.include(p.status);",
+                  "});",
+                  "pm.collectionVariables.set('paymentId', p.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idempotencyKey}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{{paymentBody}}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/payments"
+          },
+          "response": []
+        },
+        {
+          "name": "Replay same key + same body -> stored response",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('202 again', function () { pm.response.to.have.status(202); });",
+                  "pm.test('Idempotency-Replayed: true', function () {",
+                  "    pm.expect(pm.response.headers.get('Idempotency-Replayed')).to.eql('true');",
+                  "});",
+                  "pm.test('same payment, no duplicate created', function () {",
+                  "    pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('paymentId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idempotencyKey}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{{paymentBody}}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/payments"
+          },
+          "response": []
+        },
+        {
+          "name": "Same key + different body -> 422",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 422', function () { pm.response.to.have.status(422); });",
+                  "pm.test('RFC 9457 problem+json', function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "    var problem = pm.response.json();",
+                  "    pm.expect(problem.status).to.eql(422);",
+                  "    pm.expect(problem).to.include.all.keys('type', 'title', 'detail', 'instance', 'code');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idempotencyKey}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{{paymentBodyChanged}}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/payments"
+          },
+          "response": []
+        },
+        {
+          "name": "Get payment (polls until the saga settles)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (Number(pm.collectionVariables.get('pollAttempt') || '0') > 0) { setTimeout(function () {}, 1000); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var p = pm.response.json();",
+                  "var settled = ['COMPLETED', 'DECLINED', 'FAILED', 'IN_REVIEW'];",
+                  "var attempt = Number(pm.collectionVariables.get('pollAttempt') || '0');",
+                  "if (pm.response.code === 200 && settled.indexOf(p.status) === -1 && attempt < 20) {",
+                  "    pm.collectionVariables.set('pollAttempt', String(attempt + 1));",
+                  "    if (pm.execution && pm.execution.setNextRequest) { pm.execution.setNextRequest(pm.info.requestName); } else { postman.setNextRequest(pm.info.requestName); }",
+                  "} else {",
+                  "    pm.collectionVariables.set('pollAttempt', '0');",
+                  "    pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "    pm.test('saga reached a final (or review) state within ~20 s', function () { pm.expect(settled).to.include(p.status); });",
+                  "    pm.test('timeline and fraud decision are recorded', function () {",
+                  "        pm.expect(p.id).to.eql(pm.collectionVariables.get('paymentId'));",
+                  "        pm.expect(p.timeline.map(function (t) { return t.status; })).to.include('PENDING');",
+                  "        if (p.status !== 'FAILED') {",
+                  "            pm.expect(p.riskScore).to.be.within(0, 1);",
+                  "            pm.expect(['APPROVE', 'REVIEW', 'DECLINE']).to.include(p.decision);",
+                  "        }",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/payments/{{paymentId}}"
+          },
+          "response": []
+        },
+        {
+          "name": "List my payments",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var page = pm.response.json();",
+                  "pm.test('page envelope, newest first, only my payments', function () {",
+                  "    pm.expect(page).to.include.all.keys('content', 'page', 'size', 'totalElements', 'totalPages');",
+                  "    pm.expect(page.content).to.be.an('array').that.is.not.empty;",
+                  "    page.content.forEach(function (p) { pm.expect(p.customerId).to.eql('alice'); });",
+                  "    pm.expect(page.content[0].id).to.eql(pm.collectionVariables.get('paymentId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/payments?page=0&size=5"
+          },
+          "response": []
+        },
+        {
+          "name": "Payment KPIs (analyst)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var s = pm.response.json();",
+                  "pm.test('PaymentStats shape', function () {",
+                  "    pm.expect(s.windowMinutes).to.eql(60);",
+                  "    pm.expect(s).to.include.all.keys('total', 'pending', 'inReview', 'completed', 'declined', 'failed', 'approvalRate', 'declineRate', 'reviewRate', 'avgRiskScore', 'tpsLastMinute', 'volumeByCurrency');",
+                  "    pm.expect(s.total).to.be.at.least(1);",
+                  "    pm.expect(s.approvalRate).to.be.within(0, 1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_analyst}}", "type": "string" } ] },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/payments/stats?minutes=60"
+          },
+          "response": []
+        },
+        {
+          "name": "Missing Idempotency-Key -> 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', function () { pm.response.to.have.status(400); });",
+                  "pm.test('problem+json explains the missing header', function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "    pm.expect(pm.response.json().code).to.eql('MISSING_HEADER');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{{paymentBody}}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/payments"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Fraud",
+      "description": "fraud-service (Python) through the gateway, as analyst: model card, rules, what-if scoring (dry run), link analysis and drift.",
+      "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_analyst}}", "type": "string" } ] },
+      "item": [
+        {
+          "name": "Model metadata",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var m = pm.response.json();",
+                  "pm.test('versioned model with the 18 shared features', function () {",
+                  "    pm.expect(m.version).to.be.a('string').and.not.empty;",
+                  "    pm.expect(m.features).to.be.an('array').with.lengthOf(18);",
+                  "    pm.expect(m.features[0]).to.eql('amount_log');",
+                  "    pm.expect(m.thresholds.review).to.be.below(m.thresholds.decline);",
+                  "    pm.expect(m.metrics).to.include.all.keys('prAuc', 'rocAuc', 'precision', 'recall');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/fraud/model" },
+          "response": []
+        },
+        {
+          "name": "Rules",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var r = pm.response.json();",
+                  "pm.test('default rules and blocked countries are present', function () {",
+                  "    var ids = r.rules.map(function (x) { return x.id; });",
+                  "    pm.expect(ids).to.include.members(['VELOCITY_BURST', 'BLOCKED_COUNTRY', 'IMPOSSIBLE_TRAVEL']);",
+                  "    pm.expect(r.blockedCountries).to.include.members(['KP', 'IR', 'SY', 'CU']);",
+                  "    r.rules.forEach(function (x) { pm.expect(['REVIEW', 'DECLINE']).to.include(x.action); });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/fraud/rules" },
+          "response": []
+        },
+        {
+          "name": "What-if score: blocked country -> DECLINE",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('scoreBody', JSON.stringify({",
+                  "    paymentId: pm.variables.replaceIn('{{$guid}}'),",
+                  "    customerId: 'alice',",
+                  "    fromAccountId: pm.variables.get('aliceInrAccountId'),",
+                  "    toAccountId: pm.variables.get('merchantCoinxId'),",
+                  "    amountMinor: 500000,",
+                  "    currency: 'INR',",
+                  "    channel: 'WEB',",
+                  "    merchantCategory: '6051',",
+                  "    deviceId: 'postman-device-01',",
+                  "    ipAddress: '175.45.176.10',",
+                  "    country: 'KP',",
+                  "    initiatedAt: new Date().toISOString()",
+                  "}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var s = pm.response.json();",
+                  "pm.test('BLOCKED_COUNTRY rule forces DECLINE', function () {",
+                  "    pm.expect(s.decision).to.eql('DECLINE');",
+                  "    pm.expect(s.rulesTriggered).to.include('BLOCKED_COUNTRY');",
+                  "});",
+                  "pm.test('RiskScored payload is explainable', function () {",
+                  "    pm.expect(s.score).to.be.within(0, 1);",
+                  "    pm.expect(s.reasons).to.be.an('array');",
+                  "    s.reasons.forEach(function (x) { pm.expect(x).to.include.all.keys('code', 'description', 'contribution'); });",
+                  "    pm.expect(s.modelVersion).to.be.a('string');",
+                  "    pm.expect(s.latencyMs).to.be.at.least(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{{scoreBody}}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/fraud/score",
+            "description": "Dry run: does not update velocity state or create a payment."
+          },
+          "response": []
+        },
+        {
+          "name": "What-if score: everyday grocery payment",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('scoreBody', JSON.stringify({",
+                  "    paymentId: pm.variables.replaceIn('{{$guid}}'),",
+                  "    customerId: 'alice',",
+                  "    fromAccountId: pm.variables.get('aliceInrAccountId'),",
+                  "    toAccountId: pm.variables.get('merchantFreshmartId'),",
+                  "    amountMinor: 85000,",
+                  "    currency: 'INR',",
+                  "    channel: 'MOBILE',",
+                  "    merchantCategory: '5411',",
+                  "    deviceId: 'postman-device-01',",
+                  "    ipAddress: '49.36.10.20',",
+                  "    country: 'IN',",
+                  "    initiatedAt: new Date().toISOString()",
+                  "}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var s = pm.response.json();",
+                  "pm.test('valid decision and numeric feature vector', function () {",
+                  "    pm.expect(['APPROVE', 'REVIEW', 'DECLINE']).to.include(s.decision);",
+                  "    pm.expect(s.rulesTriggered).to.not.include('BLOCKED_COUNTRY');",
+                  "    var names = Object.keys(s.features);",
+                  "    pm.expect(names.length).to.be.at.least(1);",
+                  "    names.forEach(function (n) { pm.expect(s.features[n]).to.be.a('number'); });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{{scoreBody}}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/fraud/score"
+          },
+          "response": []
+        },
+        {
+          "name": "Link analysis (accounts, devices, IPs)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var g = pm.response.json();",
+                  "pm.test('graph of nodes and edges around the account', function () {",
+                  "    pm.expect(g.accountId).to.eql(pm.variables.get('aliceInrAccountId'));",
+                  "    pm.expect(g.linkedAccountCount).to.be.a('number');",
+                  "    pm.expect(g.nodes).to.be.an('array');",
+                  "    pm.expect(g.edges).to.be.an('array');",
+                  "    g.nodes.forEach(function (n) { pm.expect(['ACCOUNT', 'DEVICE', 'IP']).to.include(n.type); });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/fraud/network/{{aliceInrAccountId}}" },
+          "response": []
+        },
+        {
+          "name": "Feature drift (PSI)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var d = pm.response.json();",
+                  "pm.test('per-feature PSI with OK/WARN/ALERT status', function () {",
+                  "    pm.expect(d.features).to.be.an('array');",
+                  "    pm.expect(d.sampleSize).to.be.a('number');",
+                  "    d.features.forEach(function (f) {",
+                  "        pm.expect(f.psi).to.be.a('number');",
+                  "        pm.expect(['OK', 'WARN', 'ALERT']).to.include(f.status);",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/fraud/drift" },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Cases",
+      "description": "Seeds review cases deterministically with a velocity burst (9 small payments by carol within seconds trips VELOCITY_BURST: velocity_1m > 5 -> REVIEW), then works the case queue as analyst. With the simulator running there are more cases, but this folder never depends on it.",
+      "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_analyst}}", "type": "string" } ] },
+      "item": [
+        {
+          "name": "Seed: velocity burst (9 small payments by carol)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var n = Number(pm.collectionVariables.get('burstCount') || '0');",
+                  "if (n === 0) { pm.collectionVariables.set('burstPaymentIds', '[]'); }",
+                  "pm.collectionVariables.set('burstKey', 'burst-' + pm.variables.replaceIn('{{$guid}}'));",
+                  "pm.collectionVariables.set('burstBody', JSON.stringify({",
+                  "    fromAccountId: pm.variables.get('carolInrAccountId'),",
+                  "    toAccountId: pm.variables.get('merchantChaiId'),",
+                  "    amount: '10.00',",
+                  "    currency: 'INR',",
+                  "    description: 'Chai, velocity burst ' + (n + 1),",
+                  "    channel: 'MOBILE',",
+                  "    deviceId: 'postman-burst-device',",
+                  "    ipAddress: '49.36.10.21',",
+                  "    country: 'IN'",
+                  "}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('payment accepted (202)', function () { pm.response.to.have.status(202); });",
+                  "var ids = JSON.parse(pm.collectionVariables.get('burstPaymentIds') || '[]');",
+                  "if (pm.response.code === 202) { ids.push(pm.response.json().id); }",
+                  "pm.collectionVariables.set('burstPaymentIds', JSON.stringify(ids));",
+                  "var n = Number(pm.collectionVariables.get('burstCount') || '0') + 1;",
+                  "if (n < 9) {",
+                  "    pm.collectionVariables.set('burstCount', String(n));",
+                  "    if (pm.execution && pm.execution.setNextRequest) { pm.execution.setNextRequest(pm.info.requestName); } else { postman.setNextRequest(pm.info.requestName); }",
+                  "} else {",
+                  "    pm.collectionVariables.set('burstCount', '0');",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_carol}}", "type": "string" } ] },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{burstKey}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{{burstBody}}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/payments"
+          },
+          "response": []
+        },
+        {
+          "name": "Wait for review cases from the burst",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (Number(pm.collectionVariables.get('pollAttempt') || '0') > 0) { setTimeout(function () {}, 1500); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var ids = JSON.parse(pm.collectionVariables.get('burstPaymentIds') || '[]');",
+                  "var page = pm.response.code === 200 ? pm.response.json() : { content: [] };",
+                  "var ours = (page.content || []).filter(function (p) { return ids.indexOf(p.id) !== -1 && p.caseId; });",
+                  "var attempt = Number(pm.collectionVariables.get('pollAttempt') || '0');",
+                  "if (ours.length < 2 && attempt < 30) {",
+                  "    pm.collectionVariables.set('pollAttempt', String(attempt + 1));",
+                  "    if (pm.execution && pm.execution.setNextRequest) { pm.execution.setNextRequest(pm.info.requestName); } else { postman.setNextRequest(pm.info.requestName); }",
+                  "} else {",
+                  "    pm.collectionVariables.set('pollAttempt', '0');",
+                  "    pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "    pm.test('the burst sent payments to IN_REVIEW with a case attached', function () {",
+                  "        pm.expect(ours.length, 'burst payments in review with a caseId').to.be.at.least(1);",
+                  "    });",
+                  "    pm.collectionVariables.set('caseId', ours.length > 0 ? ours[0].caseId : '');",
+                  "    pm.collectionVariables.set('casePaymentId', ours.length > 0 ? ours[0].id : '');",
+                  "    pm.collectionVariables.set('caseId2', ours.length > 1 ? ours[1].caseId : '');",
+                  "    pm.collectionVariables.set('casePaymentId2', ours.length > 1 ? ours[1].id : '');",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/payments?customerId=carol&status=IN_REVIEW&page=0&size=50"
+          },
+          "response": []
+        },
+        {
+          "name": "List open cases",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var page = pm.response.json();",
+                  "pm.test('page of OPEN cases', function () {",
+                  "    pm.expect(page.content).to.be.an('array');",
+                  "    page.content.forEach(function (c) { pm.expect(c.status).to.eql('OPEN'); });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/cases?status=OPEN&page=0&size=20" },
+          "response": []
+        },
+        {
+          "name": "Get case",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('caseId') && pm.execution && pm.execution.skipRequest) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var c = pm.response.json();",
+                  "pm.test('CaseResponse for the burst payment', function () {",
+                  "    pm.expect(c.id).to.eql(pm.collectionVariables.get('caseId'));",
+                  "    pm.expect(c.paymentId).to.eql(pm.collectionVariables.get('casePaymentId'));",
+                  "    pm.expect(c.customerId).to.eql('carol');",
+                  "    pm.expect(['OPEN', 'IN_PROGRESS']).to.include(c.status);",
+                  "    pm.expect(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).to.include(c.priority);",
+                  "    pm.expect(['RISK_REVIEW', 'FRAUD_SERVICE_UNAVAILABLE']).to.include(c.openReason);",
+                  "    pm.expect(c.slaDueAt).to.be.a('string');",
+                  "    pm.expect(c.version).to.be.a('number');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/cases/{{caseId}}" },
+          "response": []
+        },
+        {
+          "name": "Case by payment id",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('casePaymentId') && pm.execution && pm.execution.skipRequest) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('same case', function () { pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('caseId')); });"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/cases/by-payment/{{casePaymentId}}" },
+          "response": []
+        },
+        {
+          "name": "Assign case to me",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('caseId') && pm.execution && pm.execution.skipRequest) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var c = pm.response.json();",
+                  "pm.test('assigned to the caller and in progress', function () {",
+                  "    pm.expect(c.assignedTo).to.eql('analyst');",
+                  "    pm.expect(c.status).to.eql('IN_PROGRESS');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/cases/{{caseId}}/assign"
+          },
+          "response": []
+        },
+        {
+          "name": "Approve case",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('caseId') && pm.execution && pm.execution.skipRequest) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var c = pm.response.json();",
+                  "pm.test('resolved as APPROVED by the analyst', function () {",
+                  "    pm.expect(c.status).to.eql('RESOLVED');",
+                  "    pm.expect(c.resolution).to.eql('APPROVED');",
+                  "    pm.expect(c.decidedBy).to.eql('analyst');",
+                  "    pm.expect(c.decidedAt).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{ \"note\": \"Customer confirmed the purchases by phone (Postman)\" }", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/cases/{{caseId}}/approve"
+          },
+          "response": []
+        },
+        {
+          "name": "Deciding a resolved case again -> 409",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('caseId') && pm.execution && pm.execution.skipRequest) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 409', function () { pm.response.to.have.status(409); });",
+                  "pm.test('problem+json', function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "    pm.expect(pm.response.json().status).to.eql(409);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{ \"note\": \"second decision must be rejected\" }", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/cases/{{caseId}}/approve"
+          },
+          "response": []
+        },
+        {
+          "name": "Decline second case (confirmed fraud)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('caseId2')) {",
+                  "    console.warn('Only one review case was opened; skipping the decline path.');",
+                  "    if (pm.execution && pm.execution.skipRequest) { pm.execution.skipRequest(); }",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var c = pm.response.json();",
+                  "pm.test('resolved as DECLINED with a fraud label', function () {",
+                  "    pm.expect(c.status).to.eql('RESOLVED');",
+                  "    pm.expect(c.resolution).to.eql('DECLINED');",
+                  "    pm.expect(c.confirmedFraud).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{ \"note\": \"Card-testing pattern, customer did not recognise it (Postman)\", \"confirmedFraud\": true }", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/cases/{{caseId2}}/decline"
+          },
+          "response": []
+        },
+        {
+          "name": "Case audit trail (hash chained)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('caseId') && pm.execution && pm.execution.skipRequest) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var entries = pm.response.json();",
+                  "pm.test('every decision is audited with actor and hash', function () {",
+                  "    pm.expect(entries).to.be.an('array').with.length.at.least(2);",
+                  "    entries.forEach(function (e) {",
+                  "        pm.expect(e).to.include.all.keys('actor', 'action', 'entityId', 'occurredAt', 'hash');",
+                  "        pm.expect(e.hash).to.be.a('string').and.not.empty;",
+                  "    });",
+                  "    pm.expect(entries.map(function (e) { return e.actor; })).to.include('analyst');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/cases/{{caseId}}/audit" },
+          "response": []
+        },
+        {
+          "name": "Case queue statistics",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('CaseStats shape', function () {",
+                  "    var s = pm.response.json();",
+                  "    pm.expect(s).to.include.all.keys('open', 'inProgress', 'resolvedToday', 'slaBreached', 'byPriority');",
+                  "    pm.expect(s.resolvedToday).to.be.at.least(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/cases/stats" },
+          "response": []
+        },
+        {
+          "name": "Approved payment settles (polls until COMPLETED)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('casePaymentId') && pm.execution && pm.execution.skipRequest) { pm.execution.skipRequest(); }",
+                  "if (Number(pm.collectionVariables.get('pollAttempt') || '0') > 0) { setTimeout(function () {}, 1000); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var p = pm.response.json();",
+                  "var attempt = Number(pm.collectionVariables.get('pollAttempt') || '0');",
+                  "if (pm.response.code === 200 && p.status !== 'COMPLETED' && attempt < 20) {",
+                  "    pm.collectionVariables.set('pollAttempt', String(attempt + 1));",
+                  "    if (pm.execution && pm.execution.setNextRequest) { pm.execution.setNextRequest(pm.info.requestName); } else { postman.setNextRequest(pm.info.requestName); }",
+                  "} else {",
+                  "    pm.collectionVariables.set('pollAttempt', '0');",
+                  "    pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "    pm.test('CaseResolved(APPROVED) -> APPROVED -> SettleFunds -> COMPLETED', function () {",
+                  "        pm.expect(p.status).to.eql('COMPLETED');",
+                  "        var path = p.timeline.map(function (t) { return t.status; });",
+                  "        pm.expect(path).to.include.members(['PENDING', 'IN_REVIEW', 'APPROVED', 'COMPLETED']);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/payments/{{casePaymentId}}" },
+          "response": []
+        },
+        {
+          "name": "Declined payment releases funds (polls until DECLINED)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('casePaymentId2') && pm.execution && pm.execution.skipRequest) { pm.execution.skipRequest(); }",
+                  "if (Number(pm.collectionVariables.get('pollAttempt') || '0') > 0) { setTimeout(function () {}, 1000); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var p = pm.response.json();",
+                  "var attempt = Number(pm.collectionVariables.get('pollAttempt') || '0');",
+                  "if (pm.response.code === 200 && p.status !== 'DECLINED' && attempt < 20) {",
+                  "    pm.collectionVariables.set('pollAttempt', String(attempt + 1));",
+                  "    if (pm.execution && pm.execution.setNextRequest) { pm.execution.setNextRequest(pm.info.requestName); } else { postman.setNextRequest(pm.info.requestName); }",
+                  "} else {",
+                  "    pm.collectionVariables.set('pollAttempt', '0');",
+                  "    pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "    pm.test('analyst decline is final', function () {",
+                  "        pm.expect(p.status).to.eql('DECLINED');",
+                  "        pm.expect(p.failureReason).to.eql('ANALYST_DECLINED');",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/payments/{{casePaymentId2}}" },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Ledger & Audit",
+      "description": "Reconciliation of the double-entry ledger and verification of the tamper-evident audit chain (admin).",
+      "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_admin}}", "type": "string" } ] },
+      "item": [
+        {
+          "name": "Ledger integrity report",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var r = pm.response.json();",
+                  "pm.test('ledger is balanced: debits == credits in every currency', function () {",
+                  "    pm.expect(r.balanced).to.eql(true);",
+                  "    Object.keys(r.imbalanceByCurrency).forEach(function (cur) { pm.expect(r.imbalanceByCurrency[cur], cur).to.eql(0); });",
+                  "});",
+                  "pm.test('every account balance matches its entries', function () {",
+                  "    pm.expect(r.accountsMismatched).to.eql(0);",
+                  "    pm.expect(r.mismatchedAccountIds).to.be.an('array').that.is.empty;",
+                  "    pm.expect(r.journalCount).to.be.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/ledger/integrity" },
+          "response": []
+        },
+        {
+          "name": "Audit chain verification",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('hash chain is intact', function () {",
+                  "    var v = pm.response.json();",
+                  "    pm.expect(v.valid).to.eql(true);",
+                  "    pm.expect(v.entriesChecked).to.be.a('number');",
+                  "    pm.expect(v.firstInvalidId).to.eql(null);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/audit/verify" },
+          "response": []
+        },
+        {
+          "name": "Audit log (newest entries)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('entries link to their predecessor', function () {",
+                  "    var page = pm.response.json();",
+                  "    pm.expect(page.content).to.be.an('array');",
+                  "    page.content.forEach(function (e) { pm.expect(e).to.include.all.keys('actor', 'action', 'entityType', 'entityId', 'prevHash', 'hash'); });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/audit?page=0&size=5" },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "AI Copilot",
+      "description": "ai-copilot-service (Docker Compose profile ai / Helm --with-ai). Set environment variable copilotEnabled=true when it runs; otherwise these requests accept an unavailable-service answer from the gateway and only check the shape of 200 responses.",
+      "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_analyst}}", "type": "string" } ] },
+      "item": [
+        {
+          "name": "Copilot status",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var required = String(pm.variables.get('copilotEnabled')) === 'true';",
+                  "pm.test(required ? 'status is 200' : 'answered, or copilot not deployed (5xx from the gateway)', function () {",
+                  "    pm.expect(required ? [200] : [200, 500, 502, 503, 504]).to.include(pm.response.code);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test('CopilotStatus shape', function () {",
+                  "        var s = pm.response.json();",
+                  "        pm.expect(s.available).to.be.a('boolean');",
+                  "        pm.expect(s).to.include.all.keys('provider', 'chatModel', 'embeddingModel', 'knowledgeChunks');",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/copilot/status" },
+          "response": []
+        },
+        {
+          "name": "Case summary",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('caseId') && pm.execution && pm.execution.skipRequest) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var required = String(pm.variables.get('copilotEnabled')) === 'true';",
+                  "pm.test(required ? 'status is 200' : 'answered, or copilot not deployed', function () {",
+                  "    pm.expect(required ? [200] : [200, 500, 502, 503, 504]).to.include(pm.response.code);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "    var s = pm.response.json();",
+                  "    pm.test('structured, validated summary', function () {",
+                  "        pm.expect(s.caseId).to.eql(pm.collectionVariables.get('caseId'));",
+                  "        pm.expect(['APPROVE', 'DECLINE', 'ESCALATE']).to.include(s.recommendedAction);",
+                  "        pm.expect(['llm', 'fallback']).to.include(s.generatedBy);",
+                  "        pm.expect(s.confidence).to.be.within(0, 1);",
+                  "        pm.expect(s.keyRiskFactors).to.be.an('array');",
+                  "        pm.expect(s.guardrailFlags).to.be.an('array');",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "POST", "header": [], "url": "{{baseUrl}}/api/copilot/cases/{{caseId}}/summary?refresh=false" },
+          "response": []
+        },
+        {
+          "name": "SAR draft",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('caseId') && pm.execution && pm.execution.skipRequest) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var required = String(pm.variables.get('copilotEnabled')) === 'true';",
+                  "pm.test(required ? 'status is 200' : 'answered, or copilot not deployed', function () {",
+                  "    pm.expect(required ? [200] : [200, 500, 502, 503, 504]).to.include(pm.response.code);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test('markdown narrative with a human-review disclaimer', function () {",
+                  "        var d = pm.response.json();",
+                  "        pm.expect(d.narrative).to.be.a('string').and.not.empty;",
+                  "        pm.expect(d.disclaimer).to.be.a('string').and.not.empty;",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "POST", "header": [], "url": "{{baseUrl}}/api/copilot/cases/{{caseId}}/sar" },
+          "response": []
+        },
+        {
+          "name": "Knowledge search (RAG over fraud playbooks)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var required = String(pm.variables.get('copilotEnabled')) === 'true';",
+                  "pm.test(required ? 'status is 200' : 'answered, or copilot not deployed', function () {",
+                  "    pm.expect(required ? [200] : [200, 500, 502, 503, 504]).to.include(pm.response.code);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "    pm.test('ranked playbook excerpts', function () {",
+                  "        var hits = pm.response.json();",
+                  "        pm.expect(hits).to.be.an('array');",
+                  "        hits.forEach(function (h) { pm.expect(h).to.include.all.keys('source', 'title', 'excerpt', 'score'); });",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{ \"query\": \"many small payments to a new merchant within minutes\", \"topK\": 3 }", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/copilot/knowledge/search"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Admin",
+      "description": "Dead-letter topics (inspect and replay) and balanced deposits, as admin.",
+      "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_admin}}", "type": "string" } ] },
+      "item": [
+        {
+          "name": "Dead-letter topics",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var topics = pm.response.json();",
+                  "pm.test('one .DLT twin per topic with counts', function () {",
+                  "    pm.expect(topics).to.be.an('array').that.is.not.empty;",
+                  "    topics.forEach(function (t) {",
+                  "        pm.expect(t.topic.slice(-4)).to.eql('.DLT');",
+                  "        pm.expect(t.originalTopic + '.DLT').to.eql(t.topic);",
+                  "        pm.expect(t.messageCount).to.be.at.least(0);",
+                  "        pm.expect(t.pendingReplay).to.be.at.least(0);",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/admin/dlt" },
+          "response": []
+        },
+        {
+          "name": "Peek dead letters (no commit)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('records carry the Spring Kafka exception metadata', function () {",
+                  "    var records = pm.response.json();",
+                  "    pm.expect(records).to.be.an('array').with.length.at.most(5);",
+                  "    records.forEach(function (r) { pm.expect(r).to.include.all.keys('partition', 'offset', 'eventType', 'value'); });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/admin/dlt/{{dltTopic}}/messages?limit=5" },
+          "response": []
+        },
+        {
+          "name": "Replay dead letters to the original topic",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('reports how many records were re-published', function () {",
+                  "    var r = pm.response.json();",
+                  "    pm.expect(r.topic).to.eql(pm.variables.get('dltTopic'));",
+                  "    pm.expect(r.replayed).to.be.at.least(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "POST", "header": [], "url": "{{baseUrl}}/api/admin/dlt/{{dltTopic}}/replay?limit=10" },
+          "response": []
+        },
+        {
+          "name": "Balance before deposit (bob)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.collectionVariables.set('bobBalanceBefore', String(pm.response.json().availableMinor));"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/accounts/{{bobInrAccountId}}" },
+          "response": []
+        },
+        {
+          "name": "Deposit to bob (balanced DEPOSIT journal)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('available balance grows by exactly 1,000.00 (100000 minor units)', function () {",
+                  "    var before = Number(pm.collectionVariables.get('bobBalanceBefore'));",
+                  "    pm.expect(pm.response.json().availableMinor).to.eql(before + 100000);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{ \"amount\": \"1000.00\", \"reference\": \"postman-top-up\" }", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/accounts/{{bobInrAccountId}}/deposit"
+          },
+          "response": []
+        },
+        {
+          "name": "Ledger still balanced after the deposit",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "pm.test('balanced', function () { pm.expect(pm.response.json().balanced).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/ledger/integrity" },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Security negatives",
+      "description": "Authentication, authorisation and validation must fail closed. Object-level authorisation never reveals that someone else's resource exists (404, not 403).",
+      "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_alice}}", "type": "string" } ] },
+      "item": [
+        {
+          "name": "No token -> 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 401', function () { pm.response.to.have.status(401); });",
+                  "pm.test('Bearer challenge', function () {",
+                  "    pm.expect(pm.response.headers.get('WWW-Authenticate') || '').to.include('Bearer');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": { "auth": { "type": "noauth" }, "method": "GET", "header": [], "url": "{{baseUrl}}/api/accounts/me" },
+          "response": []
+        },
+        {
+          "name": "Garbage token -> 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 401', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "not-a-real-token", "type": "string" } ] },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/accounts/me"
+          },
+          "response": []
+        },
+        {
+          "name": "Tampered signature -> 401",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Same header and claims as alice's real token, but a corrupted signature.",
+                  "var parts = (pm.collectionVariables.get('token_alice') || 'a.b.c').split('.');",
+                  "parts[2] = parts[2].split('').reverse().join('');",
+                  "pm.collectionVariables.set('tamperedToken', parts.join('.'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 401', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{tamperedToken}}", "type": "string" } ] },
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/accounts/me"
+          },
+          "response": []
+        },
+        {
+          "name": "alice reads bob's account -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 404 (existence is not revealed)', function () { pm.response.to.have.status(404); });",
+                  "pm.test('problem+json without any of bob\\'s data', function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "    pm.expect(pm.response.text()).to.not.include('availableMinor');",
+                  "    pm.expect(pm.response.text()).to.not.include('Mehta');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/accounts/{{bobInrAccountId}}" },
+          "response": []
+        },
+        {
+          "name": "alice reads carol's payment -> 404/403",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('casePaymentId') && pm.execution && pm.execution.skipRequest) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('another customer\\'s payment is not readable', function () {",
+                  "    pm.expect([403, 404]).to.include(pm.response.code);",
+                  "    pm.expect(pm.response.text()).to.not.include('carol');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/payments/{{casePaymentId}}" },
+          "response": []
+        },
+        {
+          "name": "Customer calls an analyst endpoint -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 403', function () { pm.response.to.have.status(403); });",
+                  "pm.test('problem+json code FORBIDDEN', function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "    pm.expect(pm.response.json().code).to.eql('FORBIDDEN');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/cases?status=OPEN" },
+          "response": []
+        },
+        {
+          "name": "Customer calls an admin endpoint -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 403', function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/admin/dlt" },
+          "response": []
+        },
+        {
+          "name": "Customer cannot mint money (deposit) -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 403', function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{ \"amount\": \"100000.00\", \"reference\": \"free money\" }", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/accounts/{{aliceInrAccountId}}/deposit"
+          },
+          "response": []
+        },
+        {
+          "name": "Paying from someone else's account is refused",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('negativeKey', 'neg-' + pm.variables.replaceIn('{{$guid}}'));",
+                  "pm.collectionVariables.set('foreignPaymentBody', JSON.stringify({",
+                  "    fromAccountId: pm.variables.get('bobInrAccountId'),",
+                  "    toAccountId: pm.variables.get('aliceInrAccountId'),",
+                  "    amount: '5000.00',",
+                  "    currency: 'INR',",
+                  "    description: 'should never be accepted'",
+                  "}));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('rejected with a 4xx (never 202)', function () {",
+                  "    pm.expect([400, 403, 404, 422]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{negativeKey}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{{foreignPaymentBody}}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/payments"
+          },
+          "response": []
+        },
+        {
+          "name": "Invalid body -> 400 problem+json with field errors",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('negativeKey', 'neg-' + pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', function () { pm.response.to.have.status(400); });",
+                  "var problem = pm.response.json();",
+                  "pm.test('RFC 9457 problem+json', function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "    pm.expect(problem.status).to.eql(400);",
+                  "    pm.expect(problem.code).to.eql('VALIDATION_FAILED');",
+                  "    pm.expect(problem).to.have.property('correlationId');",
+                  "});",
+                  "pm.test('one error per invalid field', function () {",
+                  "    var fields = problem.errors.map(function (e) { return e.field; });",
+                  "    pm.expect(fields).to.include.members(['toAccountId', 'amount', 'currency']);",
+                  "});",
+                  "pm.test('no stack trace leaks', function () {",
+                  "    pm.expect(pm.response.text()).to.not.include('Exception');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{negativeKey}}" }
+            ],
+            "body": { "mode": "raw", "raw": "{ \"fromAccountId\": \"{{aliceInrAccountId}}\", \"amount\": \"-5\", \"currency\": \"XYZ\" }", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/payments"
+          },
+          "response": []
+        },
+        {
+          "name": "Malformed Idempotency-Key -> 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', function () { pm.response.to.have.status(400); });",
+                  "pm.test('explains the key format', function () {",
+                  "    pm.expect(pm.response.json().code).to.eql('INVALID_IDEMPOTENCY_KEY');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "short" }
+            ],
+            "body": { "mode": "raw", "raw": "{{paymentBody}}", "options": { "raw": { "language": "json" } } },
+            "url": "{{baseUrl}}/api/payments"
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

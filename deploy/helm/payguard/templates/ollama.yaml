@@ -1,0 +1,168 @@
+{{- if .Values.ai.enabled }}
+{{- $o := .Values.ollama }}
+{{- $models := printf "%s %s" $o.chatModel $o.embeddingModel }}
+# Local LLM runtime for the AI copilot (ai.enabled / bootstrap.sh --with-ai). Models are stored on a PVC and
+# pulled once by the Job below (the Ollama server downloads them, so only this pod needs internet egress).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ollama-models
+  labels:
+    {{- include "payguard.labels" (dict "root" . "name" "ollama" "component" "infra") | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-2" | nindent 4 }}
+    helm.sh/resource-policy: keep # keep multi-GB downloads across uninstall/reinstall
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with $o.storage.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $o.storage.size }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ollama
+  labels:
+    {{- include "payguard.labels" (dict "root" . "name" "ollama" "component" "infra") | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-2" | nindent 4 }}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: Recreate # ReadWriteOnce volume
+  selector:
+    matchLabels:
+      {{- include "payguard.selectorLabels" (dict "root" . "name" "ollama") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "payguard.labels" (dict "root" . "name" "ollama" "component" "infra") | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {{- include "payguard.podSecurityContext" (dict "root" .) | nindent 8 }}
+      containers:
+        - name: ollama
+          image: {{ $o.image }}
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: OLLAMA_HOST
+              value: "0.0.0.0:11434"
+            - name: OLLAMA_MODELS
+              value: /models
+            - name: HOME # non-root: keys and caches go to the writable /tmp volume
+              value: /tmp
+            - name: OLLAMA_KEEP_ALIVE
+              value: 30m
+          ports:
+            - name: http
+              containerPort: 11434
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+          resources:
+            {{- toYaml $o.resources | nindent 12 }}
+          securityContext:
+            {{- include "payguard.containerSecurityContext" (dict "root" .) | nindent 12 }}
+          volumeMounts:
+            - name: models
+              mountPath: /models
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: ollama-models
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ollama
+  labels:
+    {{- include "payguard.labels" (dict "root" . "name" "ollama" "component" "infra") | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-2" | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "payguard.selectorLabels" (dict "root" . "name" "ollama") | nindent 4 }}
+  ports:
+    - name: http
+      port: 11434
+      targetPort: http
+      protocol: TCP
+---
+# Pulls the chat and embedding models once (several GB; idempotent). The name changes when the models change,
+# so a new Job runs and Helm removes the old one.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ollama-pull-{{ $models | sha256sum | trunc 8 }}
+  labels:
+    {{- include "payguard.labels" (dict "root" . "name" "ollama-pull" "component" "job") | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-1" | nindent 4 }}
+spec:
+  backoffLimit: 20
+  template:
+    metadata:
+      labels:
+        {{- include "payguard.labels" (dict "root" . "name" "ollama-pull" "component" "job") | nindent 8 }}
+        payguard.io/egress: restricted
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {{- include "payguard.podSecurityContext" (dict "root" .) | nindent 8 }}
+      containers:
+        - name: pull
+          image: {{ $o.image }}
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: OLLAMA_HOST
+              value: http://ollama:11434
+            - name: HOME
+              value: /tmp
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -e
+              until ollama list > /dev/null 2>&1; do echo "waiting for ollama"; sleep 5; done
+              for model in {{ $models }}; do echo "pulling ${model}"; ollama pull "${model}"; done
+              ollama list
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            {{- include "payguard.containerSecurityContext" (dict "root" .) | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+{{- end }}

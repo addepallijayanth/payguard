@@ -1,0 +1,4 @@
+# Keep shell scripts and nginx config LF-only, even on Windows checkouts (they run inside Linux containers).
+*.sh text eol=lf
+nginx/** text eol=lf
+Dockerfile text eol=lf

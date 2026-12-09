@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FundsRejected",
+  "type": "object",
+  "required": ["paymentId", "accountId", "reason"],
+  "properties": {
+    "paymentId": { "type": "string", "format": "uuid" },
+    "accountId": { "type": "string", "format": "uuid" },
+    "reason": { "type": "string", "enum": ["INSUFFICIENT_FUNDS", "ACCOUNT_NOT_FOUND", "ACCOUNT_NOT_ACTIVE", "CURRENCY_MISMATCH"] }
+  },
+  "additionalProperties": false
+}

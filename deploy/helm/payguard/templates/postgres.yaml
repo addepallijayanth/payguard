@@ -1,0 +1,110 @@
+{{- if .Values.postgres.enabled }}
+{{- $pg := .Values.postgres }}
+{{- /*
+  PostgreSQL 17 managed by CloudNativePG. Database-per-service, declaratively (the Kubernetes equivalent of
+  infra/postgres/init.sql):
+    * one managed role per service, password from a kubernetes.io/basic-auth Secret (payguard-pg-<key>)
+    * one Database resource per service, owned by that role; payguard_copilot gets vector, hstore, uuid-ossp
+      (created by the operator as superuser, so the service role never needs superuser rights)
+    * pg_hba rules that only let each role connect to its own database
+  Services connect to {{ $pg.name }}-rw:5432 (the primary).
+*/ -}}
+{{- if $pg.createRoleSecrets }}
+{{- range $key, $db := $pg.databases }}
+---
+# DEV CREDENTIALS ONLY (same values as infra/postgres/init.sql). Production: External Secrets / Sealed Secrets.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ printf "%s-%s" $pg.name $key }}
+  labels:
+    cnpg.io/reload: "true"
+    {{- include "payguard.commonLabels" $ | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-3" | nindent 4 }}
+type: kubernetes.io/basic-auth
+stringData:
+  username: {{ $db.owner | quote }}
+  password: {{ $db.password | toString | quote }}
+{{- end }}
+{{- end }}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ $pg.name }}
+  labels:
+    {{- include "payguard.commonLabels" . | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-2" | nindent 4 }}
+spec:
+  instances: {{ int $pg.instances }}
+  imageName: {{ $pg.imageName }}
+  enableSuperuserAccess: false
+  storage:
+    size: {{ $pg.storage.size }}
+    {{- with $pg.storage.storageClass }}
+    storageClass: {{ . }}
+    {{- end }}
+  resources:
+    {{- toYaml $pg.resources | nindent 4 }}
+  postgresql:
+    parameters:
+      {{- range $param, $value := $pg.parameters }}
+      {{ $param }}: {{ $value | toString | quote }}
+      {{- end }}
+    pg_hba:
+      {{- range $key, $db := $pg.databases }}
+      - host {{ $db.name }} {{ $db.owner }} all scram-sha-256
+      {{- end }}
+      {{- $owners := list }}
+      {{- range $key, $db := $pg.databases }}
+      {{- $owners = append $owners $db.owner }}
+      {{- end }}
+      # Any other database for a service role is refused (database-per-service isolation).
+      - host all {{ join "," $owners }} all reject
+  bootstrap:
+    initdb:
+      # Unused bootstrap database; the service databases are created by the Database resources below.
+      database: app
+      owner: app
+  managed:
+    roles:
+      {{- range $key, $db := $pg.databases }}
+      - name: {{ $db.owner }}
+        ensure: present
+        login: true
+        superuser: false
+        createdb: false
+        createrole: false
+        inherit: true
+        connectionLimit: -1
+        passwordSecret:
+          name: {{ printf "%s-%s" $pg.name $key }}
+      {{- end }}
+{{- range $key, $db := $pg.databases }}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: {{ printf "%s-%s" $pg.name $key }}
+  labels:
+    {{- include "payguard.commonLabels" $ | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-1" | nindent 4 }}
+spec:
+  name: {{ $db.name }}
+  owner: {{ $db.owner }}
+  cluster:
+    name: {{ $pg.name }}
+  ensure: present
+  databaseReclaimPolicy: retain
+  {{- with $db.extensions }}
+  extensions:
+    {{- range . }}
+    - name: {{ . }}
+      ensure: present
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- end }}

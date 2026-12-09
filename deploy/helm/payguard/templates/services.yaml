@@ -1,0 +1,21 @@
+{{- /*
+  One Deployment + Service (+ optional HPA and PodDisruptionBudget) per enabled entry in .Values.services.
+  The rendering lives in templates/_workload.tpl; defaults per runtime come from .Values.runtimeDefaults.
+*/ -}}
+{{- range $name, $svc := .Values.services }}
+{{- if eq (include "payguard.serviceEnabled" (dict "root" $ "name" $name "svc" $svc)) "true" }}
+{{- $cfg := include "payguard.serviceConfig" (dict "root" $ "svc" $svc) | fromYaml }}
+---
+{{ include "payguard.deployment" (dict "root" $ "name" $name "cfg" $cfg) }}
+---
+{{ include "payguard.service" (dict "root" $ "name" $name "cfg" $cfg) }}
+{{- if and (dig "hpa" "enabled" false $cfg) (not (and $.Values.keda.enabled (hasKey $.Values.keda.scaledObjects $name))) }}
+---
+{{ include "payguard.hpa" (dict "root" $ "name" $name "cfg" $cfg) }}
+{{- end }}
+{{- if dig "pdb" "enabled" false $cfg }}
+---
+{{ include "payguard.pdb" (dict "root" $ "name" $name "cfg" $cfg) }}
+{{- end }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,41 @@
+# Argo CD (chart argo/argo-cd 10.20.6, Argo CD v3.6) for a laptop (bootstrap.sh --with-argocd), namespace "argocd".
+# UI: kubectl port-forward svc/argocd-server -n argocd 8088:80  ->  http://localhost:8088 (user admin)
+dex:
+  enabled: false # no SSO locally
+notifications:
+  enabled: false
+configs:
+  params:
+    server.insecure: true # TLS is terminated elsewhere (or not needed locally)
+  cm:
+    # Strimzi, CloudNativePG and KEDA resources get Argo CD's built-in health checks; replica counts owned by
+    # KEDA are ignored per Application (deploy/argocd/application.yaml).
+    timeout.reconciliation: 120s
+controller:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 768Mi
+server:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+repoServer:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+redis:
+  resources:
+    requests:
+      cpu: 20m
+      memory: 32Mi
+    limits:
+      memory: 128Mi

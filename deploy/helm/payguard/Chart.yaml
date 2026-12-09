@@ -1,0 +1,33 @@
+apiVersion: v2
+name: payguard
+description: >-
+  PayGuard real-time payments and fraud-detection platform: Java microservices, Python fraud engine and React SPA,
+  with Kafka (Strimzi), PostgreSQL + pgvector (CloudNativePG), Valkey, Keycloak, Gateway API routes, KEDA
+  lag-based autoscaling, NetworkPolicies and optional monitoring.
+type: application
+# Chart version (bump on chart changes) and the application version it deploys by default.
+version: 0.1.0
+appVersion: "1.0.0"
+# Server-side features used: Gateway API v1 HTTPRoute, lifecycle preStop sleep, NetworkPolicy, autoscaling/v2.
+kubeVersion: ">=1.30.0-0"
+keywords:
+  - payments
+  - fraud-detection
+  - kafka
+  - strimzi
+  - cloudnative-pg
+  - keda
+  - gateway-api
+home: https://github.com/your-github-user/payguard
+sources:
+  - https://github.com/your-github-user/payguard
+maintainers:
+  - name: PayGuard maintainers
+annotations:
+  # The operators are installed separately (deploy/k8s/bootstrap.sh) because their CRDs must exist before
+  # this chart's custom resources are applied. Versions the chart was written against (December 2026):
+  payguard.io/requires-gateway-api: "v1.7.0 (standard channel)"
+  payguard.io/requires-traefik-chart: "43.1.0 (Traefik v3.8)"
+  payguard.io/requires-strimzi: "1.3.1 (kafka.strimzi.io/v1)"
+  payguard.io/requires-cloudnative-pg: "chart 0.29.2 / operator 1.30.2"
+  payguard.io/requires-keda: "2.21.1"

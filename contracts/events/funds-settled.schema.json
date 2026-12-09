@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FundsSettled",
+  "type": "object",
+  "required": ["paymentId", "journalId", "fromAccountId", "toAccountId", "amountMinor", "currency"],
+  "properties": {
+    "paymentId": { "type": "string", "format": "uuid" },
+    "journalId": { "type": "string", "format": "uuid" },
+    "fromAccountId": { "type": "string", "format": "uuid" },
+    "toAccountId": { "type": "string", "format": "uuid" },
+    "amountMinor": { "type": "integer", "minimum": 1 },
+    "currency": { "type": "string", "pattern": "^[A-Z]{3}$" }
+  },
+  "additionalProperties": false
+}

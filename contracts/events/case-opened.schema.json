@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CaseOpened",
+  "type": "object",
+  "required": ["caseId", "paymentId", "priority", "slaDueAt"],
+  "properties": {
+    "caseId": { "type": "string", "format": "uuid" },
+    "paymentId": { "type": "string", "format": "uuid" },
+    "priority": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+    "slaDueAt": { "type": "string", "format": "date-time" }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,530 @@
+# =====================================================================================================
+# PayGuard Helm chart: default values.
+#
+# Layering:   values.yaml (this file: safe, documented defaults)
+#           + values-kind.yaml (local kind cluster: local images, laptop-sized resources)
+#           + values-aks.yaml  (Azure AKS: GHCR images, public hostnames)
+#
+# The chart creates PayGuard's workloads plus custom resources for operators that must already be installed
+# (deploy/k8s/bootstrap.sh does it): Gateway API CRDs + Traefik, Strimzi, CloudNativePG, KEDA and, for
+# monitoring.enabled, kube-prometheus-stack (ServiceMonitor/PodMonitor CRDs).
+#
+# In-cluster Service names equal the Docker Compose service names (api-gateway, payment-service, keycloak,
+# valkey, ...) because the applications use those hostnames. Contract: docs/contracts.md (sections 2-4).
+# =====================================================================================================
+
+global:
+  # One public origin, path-based routing (templates/gateway.yaml):
+  #   <publicUrl>/auth/...                                       -> Keycloak (served under /auth)
+  #   <publicUrl>/api, /ws, /openapi, /swagger-ui, /webjars, /v3 -> api-gateway
+  #   <publicUrl>/...                                            -> web (React SPA)
+  # Browsers, Postman and k6 use it, and Keycloak writes <publicUrl>/auth/realms/<realm> into every token's "iss",
+  # which every service validates (keys are fetched internally from http://keycloak:8080/auth/...).
+  # keycloak-js PKCE needs Web Crypto, which browsers only allow on https:// or http://localhost, so kind uses
+  # http://localhost (host port 80 is mapped into the node) and any other host must use https.
+  publicUrl: http://localhost
+  authPath: /auth # Keycloak KC_HTTP_RELATIVE_PATH (also used inside the cluster)
+  realm: payguard
+  audience: payguard-api
+
+  image:
+    # Every PayGuard image resolves to <repositoryPrefix><service>:<tag> unless the service sets image.repository
+    # or image.tag. kind: payguard/<service>:local (built by docker compose, loaded with kind load docker-image).
+    # GHCR (release workflow): ghcr.io/<owner>/payguard-<service>:<version>.
+    repositoryPrefix: payguard/
+    tag: local
+    pullPolicy: IfNotPresent
+    pullSecrets: [] # e.g. [{name: ghcr-pull}] for private GHCR packages
+
+  # Restricted Pod Security Standard defaults for every PayGuard workload (a service can override fields).
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 10001 # the Java, fraud-service and simulator images all run as uid/gid 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    privileged: false
+    readOnlyRootFilesystem: true # writable paths are emptyDir volumes (see runtimeDefaults.*.writablePaths)
+    capabilities:
+      drop: ["ALL"]
+
+  # Spread replicas across nodes when there is more than one (no effect on single-node kind).
+  topologySpread: true
+
+# Phase switch used by deploy/k8s/bootstrap.sh: install infrastructure first (Kafka, PostgreSQL, Keycloak,
+# Valkey), wait until it is Ready, then enable the applications. Argo CD uses sync waves instead.
+apps:
+  enabled: true
+
+# Optional AI copilot (ai-copilot-service + Ollama with llama3.2:3b and nomic-embed-text). Needs ~4 GB more RAM.
+ai:
+  enabled: false
+
+# ServiceMonitors/PodMonitor, kafka-exporter. Requires kube-prometheus-stack (bootstrap.sh --with-monitoring).
+monitoring:
+  enabled: false
+  interval: 15s
+  # Label kube-prometheus-stack selects by default (harmless when selectors are opened up).
+  labels:
+    release: kube-prometheus-stack
+  namespace: monitoring
+
+# --------------------------------------------------------------------------------------------- common env
+# Rendered into the ConfigMap "payguard-env" and loaded by every PayGuard container (envFrom). Values are Helm
+# templates (tpl), so they can reference the global hosts. Service-specific variables live under services.*.env.
+commonEnv:
+  # Kafka (Strimzi bootstrap Service: <cluster>-kafka-bootstrap)
+  SPRING_KAFKA_BOOTSTRAP_SERVERS: '{{ include "payguard.kafkaBootstrap" . }}'
+  KAFKA_BOOTSTRAP_SERVERS: '{{ include "payguard.kafkaBootstrap" . }}'
+  # Identity: public issuer in tokens, keys fetched over the cluster network (never via issuer discovery)
+  PAYGUARD_SECURITY_ISSUER: '{{ include "payguard.issuer" . }}'
+  PAYGUARD_SECURITY_JWK_SET_URI: '{{ include "payguard.internalIssuer" . }}/protocol/openid-connect/certs'
+  PAYGUARD_SECURITY_AUDIENCE: '{{ .Values.global.audience }}'
+  JWT_ISSUER: '{{ include "payguard.issuer" . }}'
+  JWKS_URL: '{{ include "payguard.internalIssuer" . }}/protocol/openid-connect/certs'
+  JWT_AUDIENCE: '{{ .Values.global.audience }}'
+  # Swagger UI "Try it out" goes through the public gateway URL and logs in with PKCE
+  PAYGUARD_OPENAPI_SERVER_URL: '{{ include "payguard.appUrl" . }}'
+  PAYGUARD_OPENAPI_AUTH_URL: '{{ include "payguard.issuer" . }}/protocol/openid-connect/auth'
+  PAYGUARD_OPENAPI_TOKEN_URL: '{{ include "payguard.issuer" . }}/protocol/openid-connect/token'
+  # Transactional outbox: polling relay (Debezium CDC is a Docker Compose option only)
+  PAYGUARD_OUTBOX_RELAY_ENABLED: "true"
+  # JVM sizing from the container memory limit
+  JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError -XX:+UseG1GC"
+  MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
+  LOG_LEVEL: INFO
+  # The tracing endpoint (or "export disabled") is added automatically from otelCollector.enabled.
+
+# --------------------------------------------------------------------------------------------- secrets
+# DEV CREDENTIALS ONLY (the same local demo values as .env.example and infra/postgres/init.sql).
+# Production never puts secrets in values files: set secrets.create=false and let External Secrets Operator
+# (Azure Key Vault, AWS Secrets Manager, Vault...) or Sealed Secrets create a Secret with the same keys.
+secrets:
+  create: true
+  name: payguard-secrets
+  values:
+    cardFingerprintKey: local-demo-card-fingerprint-key
+    copilotClientSecret: dev-only-copilot-secret # must match the payguard-copilot client in the realm file
+    mcpApiKey: local-demo-mcp-key
+    keycloakAdminPassword: admin
+    demoPassword: PayGuard-2026 # demo users' password (realm file); only the simulator Job uses it
+    openaiApiKey: not-configured
+
+# --------------------------------------------------------------------------------------------- runtimes
+# Defaults merged under every service of that runtime (a service's own keys win).
+runtimeDefaults:
+  java:
+    metricsPath: /actuator/prometheus
+    waitForShell: bash # init container probes dependencies with bash /dev/tcp (no curl in the images)
+    writablePaths: [/tmp] # Tomcat/Netty work dirs
+    probes:
+      startup: { path: /actuator/health/liveness, periodSeconds: 5, failureThreshold: 60, timeoutSeconds: 3 }
+      liveness: { path: /actuator/health/liveness, periodSeconds: 10, failureThreshold: 3, timeoutSeconds: 3 }
+      readiness: { path: /actuator/health/readiness, periodSeconds: 5, failureThreshold: 3, timeoutSeconds: 3 }
+    resources:
+      requests: { cpu: 100m, memory: 448Mi }
+      limits: { memory: 768Mi } # no CPU limit: JVM start-up would be throttled for minutes
+    preStopSleepSeconds: 5
+    terminationGracePeriodSeconds: 45
+    # maxUnavailable (not minAvailable): limits voluntary disruptions without blocking drains of 1-replica services.
+    pdb: { enabled: true, maxUnavailable: 1 }
+    hpa: { enabled: false, minReplicas: 1, maxReplicas: 3, cpuUtilization: 70 } # ignored when KEDA scales the service
+  python:
+    metricsPath: /metrics
+    waitForShell: python
+    writablePaths: [/tmp]
+    probes:
+      # fraud-service: /health/live = process alive; /health = ready (503 while Redis/Valkey is unreachable).
+      startup: { path: /health/live, periodSeconds: 5, failureThreshold: 36, timeoutSeconds: 3 }
+      liveness: { path: /health/live, periodSeconds: 10, failureThreshold: 3, timeoutSeconds: 3 }
+      readiness: { path: /health, periodSeconds: 5, failureThreshold: 3, timeoutSeconds: 3 }
+    resources:
+      requests: { cpu: 100m, memory: 320Mi }
+      limits: { memory: 768Mi }
+    preStopSleepSeconds: 5
+    terminationGracePeriodSeconds: 30
+    pdb: { enabled: true, maxUnavailable: 1 }
+    hpa: { enabled: false, minReplicas: 1, maxReplicas: 3, cpuUtilization: 70 }
+  nginx:
+    metricsPath: ""
+    waitForShell: ""
+    writablePaths: [/tmp, /var/cache/nginx, /etc/nginx/conf.d]
+    probes:
+      startup: { path: /healthz, periodSeconds: 3, failureThreshold: 20, timeoutSeconds: 2 }
+      liveness: { path: /healthz, periodSeconds: 10, failureThreshold: 3, timeoutSeconds: 2 }
+      readiness: { path: /healthz, periodSeconds: 5, failureThreshold: 3, timeoutSeconds: 2 }
+    resources:
+      requests: { cpu: 20m, memory: 32Mi }
+      limits: { memory: 128Mi }
+    preStopSleepSeconds: 3
+    terminationGracePeriodSeconds: 15
+    pdb: { enabled: true, maxUnavailable: 1 }
+    hpa: { enabled: false, minReplicas: 1, maxReplicas: 3, cpuUtilization: 70 }
+
+# --------------------------------------------------------------------------------------------- services
+# One entry = one Deployment + Service (+ optional HPA/PDB) rendered by templates/_workload.tpl.
+#   runtime          java | python | nginx (selects runtimeDefaults)
+#   port             container port (and Service port unless servicePort is set)
+#   datasource       key under postgres.databases -> SPRING_DATASOURCE_URL/USERNAME/PASSWORD from the role Secret
+#   env              plain variables (Helm templates allowed); secretEnv: VAR -> key in the payguard-secrets Secret
+#   waitFor          host:port list checked by an init container before start (avoids CrashLoopBackOff back-off)
+#   networkPolicy    from: in-namespace callers by app name ("*" = any pod in the namespace);
+#                    fromGatewayController: allow the Gateway API controller (Traefik) namespace
+#   requires: ai     only deployed when ai.enabled=true
+services:
+  api-gateway:
+    enabled: true
+    runtime: java
+    port: 8080
+    replicas: 1
+    waitFor: ["valkey:6379"]
+    networkPolicy:
+      fromGatewayController: true
+      from: ["*"] # web, the simulator and helm tests call it in-cluster
+    env:
+      SPRING_DATA_REDIS_HOST: valkey
+      SPRING_DATA_REDIS_PORT: "6379"
+      PAYGUARD_ROUTES_PAYMENT_URI: http://payment-service:8081
+      PAYGUARD_ROUTES_ACCOUNT_URI: http://account-service:8082
+      PAYGUARD_ROUTES_CASE_URI: http://case-service:8083
+      PAYGUARD_ROUTES_FRAUD_URI: http://fraud-service:8000
+      PAYGUARD_ROUTES_COPILOT_URI: http://ai-copilot-service:8085
+      PAYGUARD_ROUTES_NOTIFICATION_URI: ws://notification-service:8084
+      PAYGUARD_RATELIMIT_REPLENISH_RATE: "50"
+      PAYGUARD_RATELIMIT_BURST_CAPACITY: "100"
+      PAYGUARD_SECURITY_ALLOWED_ORIGINS: '{{ include "payguard.appUrl" . }}'
+
+  payment-service:
+    enabled: true
+    runtime: java
+    port: 8081
+    replicas: 1
+    datasource: payments
+    waitFor: ['{{ include "payguard.postgresHost" . }}:5432', '{{ include "payguard.kafkaBootstrap" . }}']
+    networkPolicy:
+      from: [api-gateway, ai-copilot-service]
+    env:
+      PAYGUARD_CLIENTS_ACCOUNT_SERVICE_URL: http://account-service:8082
+      PAYGUARD_SAGA_RESERVE_TIMEOUT: PT30S
+      PAYGUARD_SAGA_RISK_TIMEOUT: PT5S # no RiskScored in time -> IN_REVIEW (fail-safe, never auto-approve)
+      PAYGUARD_SAGA_SETTLE_TIMEOUT: PT30S
+
+  account-service:
+    enabled: true
+    runtime: java
+    port: 8082
+    replicas: 1 # KEDA owns the replica count when keda.enabled (see keda.scaledObjects)
+    datasource: accounts
+    waitFor: ['{{ include "payguard.postgresHost" . }}:5432', '{{ include "payguard.kafkaBootstrap" . }}']
+    networkPolicy:
+      from: [api-gateway, payment-service, ai-copilot-service]
+    secretEnv:
+      PAYGUARD_CARDS_FINGERPRINT_KEY: cardFingerprintKey
+
+  case-service:
+    enabled: true
+    runtime: java
+    port: 8083
+    replicas: 1
+    datasource: cases
+    waitFor: ['{{ include "payguard.postgresHost" . }}:5432', '{{ include "payguard.kafkaBootstrap" . }}']
+    networkPolicy:
+      from: [api-gateway, ai-copilot-service]
+
+  notification-service:
+    enabled: true
+    runtime: java
+    port: 8084
+    replicas: 1 # every instance consumes every event (consumer group per instance), so it scales horizontally
+    waitFor: ['{{ include "payguard.kafkaBootstrap" . }}']
+    networkPolicy:
+      from: [api-gateway]
+    env:
+      PAYGUARD_WEBSOCKET_ALLOWED_ORIGINS: '{{ include "payguard.appUrl" . }}'
+
+  fraud-service:
+    enabled: true
+    runtime: python
+    port: 8000
+    replicas: 1 # KEDA owns the replica count when keda.enabled
+    waitFor: ["valkey:6379", '{{ include "payguard.kafkaBootstrap" . }}']
+    networkPolicy:
+      from: [api-gateway, ai-copilot-service]
+    env:
+      KAFKA_ENABLED: "true"
+      AUTH_ENABLED: "true"
+      REDIS_URL: redis://valkey:6379/0
+      OTEL_SERVICE_NAME: fraud-service
+      # Read-only root filesystem: keep numba/matplotlib caches (pulled in by SHAP) in the /tmp emptyDir.
+      NUMBA_CACHE_DIR: /tmp/numba-cache
+      MPLCONFIGDIR: /tmp/matplotlib
+      XDG_CACHE_HOME: /tmp/.cache
+
+  web:
+    enabled: true
+    runtime: nginx
+    port: 8080 # nginx runs unprivileged (uid 101) on 8080; the Service still exposes port 80
+    servicePort: 80
+    replicas: 1
+    podSecurityContext:
+      runAsUser: 101 # nginx user in nginx:stable-alpine
+      runAsGroup: 101
+      fsGroup: 101
+    # The image's entrypoint writes /usr/share/nginx/html/config.js at start, so an init container copies the SPA
+    # into a writable emptyDir mounted there; /tmp, /var/cache/nginx and /etc/nginx/conf.d are emptyDirs too.
+    # Result: non-root (uid 101, port 8080) with a read-only root filesystem.
+    writableCopies: [/usr/share/nginx/html]
+    networkPolicy:
+      fromGatewayController: true
+      from: [payguard-test] # helm test pod (templates/tests/test-platform.yaml)
+    env:
+      NGINX_PORT: "8080"
+      KEYCLOAK_URL: '{{ include "payguard.authUrl" . }}'
+      KEYCLOAK_REALM: '{{ .Values.global.realm }}'
+      KEYCLOAK_CLIENT_ID: payguard-web
+      GATEWAY_UPSTREAM: http://api-gateway:8080
+      PAYGUARD_ENVIRONMENT: kubernetes
+      SWAGGER_URL: '{{ include "payguard.appUrl" . }}/swagger-ui.html'
+      GRAFANA_URL: '{{ include "payguard.appUrl" . }}/grafana'
+      KEYCLOAK_ADMIN_URL: '{{ include "payguard.authUrl" . }}/admin/master/console/#/{{ .Values.global.realm }}'
+
+  ai-copilot-service:
+    enabled: true
+    requires: ai
+    runtime: java
+    port: 8085
+    replicas: 1
+    datasource: copilot
+    waitFor: ['{{ include "payguard.postgresHost" . }}:5432', "ollama:11434"]
+    networkPolicy:
+      from: [api-gateway]
+    resources:
+      requests: { cpu: 100m, memory: 512Mi }
+      limits: { memory: 1Gi }
+    env:
+      SPRING_AI_OLLAMA_BASE_URL: http://ollama:11434
+      PAYGUARD_AI_PROVIDER: ollama # or "openai" for any OpenAI-compatible endpoint (allow egress, set openaiApiKey)
+      PAYGUARD_AI_CHAT_MODEL: '{{ .Values.ollama.chatModel }}'
+      PAYGUARD_AI_EMBEDDING_MODEL: '{{ .Values.ollama.embeddingModel }}'
+      PAYGUARD_COPILOT_CLIENTS_CASE_SERVICE_URL: http://case-service:8083
+      PAYGUARD_COPILOT_CLIENTS_PAYMENT_SERVICE_URL: http://payment-service:8081
+      PAYGUARD_COPILOT_CLIENTS_ACCOUNT_SERVICE_URL: http://account-service:8082
+      PAYGUARD_COPILOT_CLIENTS_FRAUD_SERVICE_URL: http://fraud-service:8000
+      PAYGUARD_COPILOT_TOKEN_URI: '{{ include "payguard.internalIssuer" . }}/protocol/openid-connect/token'
+      OPENAI_BASE_URL: https://api.openai.com
+      OPENAI_CHAT_MODEL: gpt-5-mini
+    secretEnv:
+      PAYGUARD_COPILOT_SERVICE_CLIENT_SECRET: copilotClientSecret
+      PAYGUARD_COPILOT_MCP_API_KEY: mcpApiKey
+      OPENAI_API_KEY: openaiApiKey
+
+# --------------------------------------------------------------------------------------------- Kafka (Strimzi)
+kafka:
+  enabled: true
+  name: payguard-kafka # bootstrap Service: payguard-kafka-kafka-bootstrap:9092
+  # Strimzi 1.3.1 supports Kafka 4.2.x-4.3.x (4.1 was dropped in Strimzi 1.1); clients are protocol-compatible.
+  version: 4.3.2
+  metadataVersion: 4.3-IV0
+  nodePool:
+    name: dual-role # KRaft: one node is both controller and broker
+    replicas: 1
+    storage:
+      type: persistent-claim # survives broker restarts (chaos/pause-kafka.sh --k8s deletes the pod)
+      size: 5Gi
+      deleteClaim: true
+      class: "" # default StorageClass (kind: local-path "standard")
+    resources:
+      requests: { cpu: 250m, memory: 1Gi }
+      limits: { memory: 1536Mi }
+    jvmOptions:
+      "-Xms": 512m
+      "-Xmx": 768m
+  config:
+    offsets.topic.replication.factor: 1
+    transaction.state.log.replication.factor: 1
+    transaction.state.log.min.isr: 1
+    default.replication.factor: 1
+    min.insync.replicas: 1
+    auto.create.topics.enable: false
+    num.partitions: 6
+    group.initial.rebalance.delay.ms: 0
+  topicOperator:
+    resources:
+      requests: { cpu: 50m, memory: 256Mi }
+      limits: { memory: 512Mi }
+  topics:
+    partitions: 6
+    replicas: 1 # 3 in production
+    retentionMs: 604800000 # 7 days, as in infra/kafka/create-topics.sh
+    dltRetentionMs: 1209600000 # 14 days to investigate and replay
+    # The 7 topics of docs/contracts.md section 7; each gets a <topic>.DLT twin (14 KafkaTopics).
+    names:
+      - payguard.account.commands
+      - payguard.account.events
+      - payguard.risk.commands
+      - payguard.risk.events
+      - payguard.case.commands
+      - payguard.case.events
+      - payguard.payment.events
+
+# --------------------------------------------------------------------------------------------- PostgreSQL (CNPG)
+postgres:
+  enabled: true
+  name: payguard-pg # Services: payguard-pg-rw (primary), -ro, -r
+  instances: 1 # 3 for HA (synchronous replicas, automated failover)
+  # CNPG "standard" operand images ship pgvector (plus PGAudit, failover slots); hstore and uuid-ossp are contrib.
+  imageName: ghcr.io/cloudnative-pg/postgresql:17-standard-trixie
+  storage:
+    size: 2Gi
+    storageClass: ""
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+  parameters:
+    max_connections: "200" # 5 services x Hikari pool 20 + headroom
+    shared_buffers: 128MB
+  createRoleSecrets: true
+  # Database-per-service, mirroring infra/postgres/init.sql. Each key creates a managed role (password from a
+  # kubernetes.io/basic-auth Secret payguard-pg-<key>), a Database resource and pg_hba rules that confine the
+  # role to its own database (the Kubernetes equivalent of init.sql's REVOKE CONNECT ... FROM PUBLIC).
+  databases:
+    accounts: { name: payguard_accounts, owner: accounts_svc, password: accounts_pw }
+    payments: { name: payguard_payments, owner: payments_svc, password: payments_pw }
+    cases: { name: payguard_cases, owner: cases_svc, password: cases_pw }
+    copilot: { name: payguard_copilot, owner: copilot_svc, password: copilot_pw, extensions: [vector, hstore, uuid-ossp] }
+    mlflow: { name: mlflow, owner: mlflow, password: mlflow_pw }
+
+# --------------------------------------------------------------------------------------------- Valkey
+valkey:
+  enabled: true
+  image: valkey/valkey:8.1-alpine # same tag as compose.yaml
+  maxmemory: 128mb
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { memory: 192Mi }
+
+# --------------------------------------------------------------------------------------------- Keycloak
+keycloak:
+  enabled: true
+  image: quay.io/keycloak/keycloak:26.4 # same tag as compose.yaml
+  adminUser: admin
+  # ConfigMap holding payguard-realm.json; bootstrap.sh creates it from infra/keycloak/payguard-realm.json
+  # (single source of truth, so it is not duplicated inside the chart).
+  realmConfigMap: payguard-keycloak-realm
+  resources:
+    requests: { cpu: 200m, memory: 640Mi }
+    limits: { memory: 1Gi }
+  extraEnv: {}
+
+# --------------------------------------------------------------------------------------------- OpenTelemetry
+otelCollector:
+  enabled: true
+  image: otel/opentelemetry-collector-contrib:0.130.0 # same image as compose.yaml
+  # Optional OTLP/gRPC trace backend (for example a Grafana Tempo in the monitoring namespace):
+  #   tracesEndpoint: tempo.monitoring.svc:4317
+  # Empty = traces are only logged by the debug exporter.
+  tracesEndpoint: ""
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+# --------------------------------------------------------------------------------------------- Ollama (ai.enabled)
+ollama:
+  image: ollama/ollama:0.40.21
+  chatModel: llama3.2:3b
+  embeddingModel: nomic-embed-text
+  storage:
+    size: 10Gi
+    storageClass: ""
+  resources:
+    requests: { cpu: 500m, memory: 3Gi }
+    limits: { memory: 6Gi }
+
+# --------------------------------------------------------------------------------------------- kafka-exporter
+kafkaExporter:
+  image: danielqsj/kafka-exporter:v1.9.0 # same image as compose.yaml; deployed when monitoring.enabled
+  # Sarama protocol version; Kafka 4.x removed request versions older than 2.1 (KIP-896).
+  kafkaVersion: "3.6.0"
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
+# --------------------------------------------------------------------------------------------- traffic simulator
+# Optional one-off Job generating realistic traffic with fraud patterns (tools/simulator):
+#   helm upgrade payguard deploy/helm/payguard -n payguard --reuse-values --set simulator.enabled=true
+simulator:
+  enabled: false
+  tps: 5
+  durationSeconds: 600
+  scenario: mixed
+  fraudRate: "0.05"
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 256Mi }
+
+# --------------------------------------------------------------------------------------------- Gateway API
+gateway:
+  enabled: true
+  create: true # false = attach the routes to an existing Gateway (gateway.name / gateway.namespace)
+  name: payguard-gateway
+  namespace: "" # defaults to the release namespace
+  className: traefik
+  # Traefik quirk: a Gateway listener port must equal the Traefik entryPoint (container) port. Traefik's "web"
+  # entryPoint listens on 8000 inside the pod and is published on host port 80 by deploy/k8s/values/traefik.yaml.
+  # Other implementations (Envoy Gateway, Istio, cloud gateways) use the public port here (80).
+  listenerPort: 8000
+  # Host names the routes answer to. Empty = any Host header (kind: http://localhost and 127.0.0.1).
+  # Set your DNS name in the cloud, e.g. [payguard.example.com].
+  hostnames: []
+  # Optional HTTPS listener (required for logins on any host other than localhost). The certificate Secret is
+  # usually issued by cert-manager (see deploy/azure/terraform/README.md). Traefik's "websecure" entryPoint = 8443.
+  tls:
+    enabled: false
+    listenerPort: 8443
+    secretName: payguard-tls
+  # Paths served by api-gateway; /auth goes to Keycloak and everything else to the SPA (web).
+  # PathPrefix matches whole path segments, so /swagger-ui.html needs its own Exact match.
+  apiPathPrefixes: [/api, /ws, /openapi, /swagger-ui, /webjars, /v3]
+  apiExactPaths: [/swagger-ui.html]
+
+# --------------------------------------------------------------------------------------------- NetworkPolicies
+networkPolicy:
+  enabled: true
+  # Namespaces allowed in (kubernetes.io/metadata.name values)
+  gatewayControllerNamespace: traefik
+  monitoringNamespace: monitoring
+  kedaNamespace: keda
+  cnpgNamespace: cnpg-system
+  # Extra egress destinations for workloads with restricted egress, for example an external LLM API:
+  #   - ipBlock: { cidr: 0.0.0.0/0 }
+  #     ports: [{ port: 443, protocol: TCP }]
+  extraEgress: []
+
+# --------------------------------------------------------------------------------------------- KEDA
+# Scale consumers on Kafka consumer-group lag instead of CPU. Requires the KEDA operator.
+keda:
+  enabled: true
+  pollingInterval: 15
+  cooldownPeriod: 120
+  # Sarama protocol version for the KEDA Kafka scaler (its default 1.0.0 predates what Kafka 4.x accepts).
+  kafkaVersion: "3.6.0"
+  scaledObjects:
+    fraud-service:
+      consumerGroup: fraud-service
+      topic: payguard.risk.commands
+      lagThreshold: "50" # target lag per replica
+      minReplicas: 1 # never 0: scoring must answer within the 5 s saga timeout
+      maxReplicas: 6 # = partitions; more consumers than partitions would idle
+    account-service:
+      consumerGroup: account-service
+      topic: payguard.account.commands
+      lagThreshold: "100"
+      minReplicas: 1
+      maxReplicas: 3 # each pod runs 3 listener threads over 6 partitions
+
+# --------------------------------------------------------------------------------------------- tests
+tests:
+  image: curlimages/curl:8.11.1

@@ -1,0 +1,23 @@
+# Keep the build context small and free of local artefacts and secrets.
+node_modules
+dist
+coverage
+playwright-report
+test-results
+blob-report
+.vitest
+.cache
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.idea
+.vscode
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+Dockerfile
+.dockerignore
+README.md

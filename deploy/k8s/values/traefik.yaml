@@ -1,0 +1,65 @@
+# Traefik Proxy as the Kubernetes Gateway API implementation on kind (chart traefik/traefik 43.1.0, Traefik v3.8).
+# Why Traefik and not Envoy Gateway on kind: docs/adr/0010-gateway-api-ingress.md.
+#
+# kind publishes host ports 80/443 on the node labelled ingress-ready=true (deploy/kind/kind-config.yaml);
+# Traefik binds them as hostPorts there, so http://localhost reaches it with no LoadBalancer emulation.
+# Gateway API CRDs (v1.7.0, standard channel) are installed by bootstrap.sh before this chart: the chart no
+# longer ships them.
+
+# hostPorts are unique per node: a rolling update must stop the old pod before starting the new one.
+updateStrategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxUnavailable: 1
+    maxSurge: 0
+
+ports:
+  web:
+    port: 8000 # entryPoint inside the pod; the Gateway listener uses this port (Traefik requirement)
+    hostPort: 80
+  websecure:
+    port: 8443
+    hostPort: 443
+
+# Nothing needs a LoadBalancer on kind (it would stay <pending>).
+service:
+  enabled: true
+  spec:
+    type: ClusterIP
+
+nodeSelector:
+  ingress-ready: "true"
+tolerations:
+  - key: node-role.kubernetes.io/control-plane
+    operator: Exists
+    effect: NoSchedule
+
+providers:
+  kubernetesGateway:
+    enabled: true
+
+# Traefik's GatewayClass "traefik" is used by the PayGuard chart's own Gateway (payguard-gateway), so the chart's
+# default Gateway is not needed.
+gatewayClass:
+  enabled: true
+  name: traefik
+gateway:
+  enabled: false
+
+additionalArguments:
+  # Traefik v3 defaults readTimeout to 60 s, which would cut long-lived STOMP WebSocket connections.
+  - --entryPoints.web.transport.respondingTimeouts.readTimeout=0s
+  - --entryPoints.websecure.transport.respondingTimeouts.readTimeout=0s
+
+logs:
+  general:
+    level: INFO
+  access:
+    enabled: false
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi

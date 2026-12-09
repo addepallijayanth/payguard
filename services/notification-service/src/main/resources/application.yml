@@ -1,0 +1,57 @@
+spring:
+  application:
+    name: notification-service
+  threads:
+    virtual:
+      enabled: true
+  kafka:
+    bootstrap-servers: localhost:9094
+    consumer:
+      auto-offset-reset: latest
+    listener:
+      observation-enabled: true
+    template:
+      observation-enabled: true
+
+server:
+  port: 8084
+  shutdown: graceful
+  forward-headers-strategy: framework
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4318/v1/traces
+  otlp:
+    metrics:
+      export:
+        enabled: false
+
+logging:
+  pattern:
+    correlation: "[${spring.application.name:},%X{traceId:-},%X{spanId:-},%X{correlationId:-}] "
+
+payguard:
+  security:
+    jwk-set-uri: http://localhost:8180/realms/payguard/protocol/openid-connect/certs
+    issuer: http://localhost:8180/realms/payguard
+    audience: payguard-api
+    default-chain: false   # WebSocket needs its own chain (see HttpSecurityConfig)
+  websocket:
+    allowed-origins: "http://localhost:3000,http://localhost:5173,http://localhost:8080,http://localhost"

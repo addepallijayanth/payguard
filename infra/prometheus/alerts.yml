@@ -1,0 +1,197 @@
+# =====================================================================================================
+# PayGuard alerting rules (Prometheus 2.x/3.x rule-file format).
+#
+# * Docker Compose: loaded through infra/prometheus/prometheus.yml (rule_files) -> http://localhost:9090/alerts
+# * Kubernetes:     deploy/k8s/bootstrap.sh --with-monitoring wraps this file into a PrometheusRule for
+#                   kube-prometheus-stack (so keep it plain YAML with a single top-level "groups:" key).
+#
+# Metric names come from docs/contracts.md section 10. Every alert links to a runbook in docs/runbooks/.
+# Regexes use [.] instead of \. so the expressions need no escaping.
+#
+# Validate locally (no install needed):
+#   docker run --rm -v "$PWD/infra/prometheus:/p" --entrypoint promtool prom/prometheus:v3.5.0 check rules /p/alerts.yml
+# =====================================================================================================
+groups:
+  # --------------------------------------------------------------------------------------------- money
+  - name: payguard.ledger
+    rules:
+      - alert: LedgerImbalance
+        # Double-entry invariant: debits == credits per currency. The reconciliation job in account-service
+        # runs every 60 s and exports the imbalance (minor units) and an overall OK flag.
+        expr: |-
+          max by (currency) (abs(payguard_ledger_imbalance_minor)) > 0
+          or on() (min(payguard_ledger_integrity_ok) < 1)
+        for: 2m
+        labels:
+          severity: critical
+          team: payments
+          service: account-service
+        annotations:
+          summary: "Ledger does not reconcile"
+          description: "The double-entry ledger is out of balance or account balances do not match their entries (currency={{ $labels.currency }}, value={{ $value }}). Stop settlement and investigate before money moves further."
+          runbook_url: "https://github.com/your-github-user/payguard/blob/main/docs/runbooks/ledger-imbalance.md"
+
+  # --------------------------------------------------------------------------------------------- fraud
+  - name: payguard.fraud
+    rules:
+      - alert: FraudServiceDown
+        # absent() also fires on Kubernetes when the Deployment is scaled to zero (no scrape target at all).
+        expr: |-
+          up{job="fraud-service"} == 0
+          or absent(up{job="fraud-service"})
+        for: 1m
+        labels:
+          severity: critical
+          team: fraud
+          service: fraud-service
+        annotations:
+          summary: "fraud-service is down"
+          description: "No healthy fraud-service target for 1 minute. Payments are not lost: after the 5 s risk timeout the saga routes them to IN_REVIEW (openReason FRAUD_SERVICE_UNAVAILABLE), so expect the case queue to grow."
+          runbook_url: "https://github.com/your-github-user/payguard/blob/main/docs/runbooks/fraud-service-down.md"
+
+      - alert: FraudScoringLatencyHigh
+        # Scoring must finish well inside the 5 s saga risk timeout; p99 above 250 ms is an early warning.
+        expr: |-
+          histogram_quantile(0.99, sum by (le) (rate(fraud_scoring_latency_seconds_bucket[5m]))) > 0.25
+        for: 10m
+        labels:
+          severity: warning
+          team: fraud
+          service: fraud-service
+        annotations:
+          summary: "Fraud scoring p99 latency is high"
+          description: "p99 scoring latency is {{ $value | humanizeDuration }} (budget 250 ms; the saga gives up after 5 s)."
+          runbook_url: "https://github.com/your-github-user/payguard/blob/main/docs/runbooks/fraud-service-down.md"
+
+      - alert: ModelDriftAlert
+        # Population Stability Index per feature: < 0.1 OK, < 0.25 WARN, >= 0.25 ALERT (contracts section 6.4).
+        expr: |-
+          max by (feature) (fraud_feature_psi) >= 0.25
+        for: 15m
+        labels:
+          severity: warning
+          team: fraud
+          service: fraud-service
+        annotations:
+          summary: "Fraud model input drift on {{ $labels.feature }}"
+          description: "PSI for feature {{ $labels.feature }} is {{ $value | printf \"%.3f\" }} (>= 0.25). Live traffic no longer looks like the training data; review /api/fraud/drift and plan a retrain."
+          runbook_url: "https://github.com/your-github-user/payguard/blob/main/docs/runbooks/model-drift.md"
+
+  # ------------------------------------------------------------------------------------------ payments
+  - name: payguard.payments
+    rules:
+      - alert: HighDeclineRate
+        # Share of terminal outcomes that were DECLINED, with a minimum-traffic guard (>= ~3 payments/min).
+        expr: |-
+          (
+            sum(rate(payguard_payments_status_total{status="DECLINED"}[10m]))
+            /
+            clamp_min(sum(rate(payguard_payments_status_total{status=~"COMPLETED|DECLINED|FAILED"}[10m])), 1e-9)
+          ) > 0.20
+          and on() sum(rate(payguard_payments_created_total[10m])) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+          team: fraud
+          service: payment-service
+        annotations:
+          summary: "More than 20% of payments are being declined"
+          description: "Decline rate is {{ $value | humanizePercentage }} over 10 minutes. Either a fraud attack is under way or a rule/model change is too aggressive (check fraud_rule_hits_total and recent PUT /api/fraud/rules)."
+          runbook_url: "https://github.com/your-github-user/payguard/blob/main/docs/runbooks/high-decline-rate.md"
+
+      - alert: SagaTimeoutSpike
+        # stage = reserve | risk | settle. "risk" timeouts mean fraud-service is slow or down.
+        expr: |-
+          sum by (stage) (increase(payguard_saga_timeouts_total[5m])) > 5
+        for: 2m
+        labels:
+          severity: warning
+          team: payments
+          service: payment-service
+        annotations:
+          summary: "Saga timeouts at stage {{ $labels.stage }}"
+          description: "{{ $value | printf \"%.0f\" }} saga timeouts at stage {{ $labels.stage }} in 5 minutes. reserve -> account-service or Kafka; risk -> fraud-service; settle -> account-service."
+          runbook_url: "https://github.com/your-github-user/payguard/blob/main/docs/runbooks/saga-timeouts.md"
+
+  # ----------------------------------------------------------------------------------------- messaging
+  - name: payguard.messaging
+    rules:
+      - alert: KafkaConsumerLagHigh
+        expr: |-
+          sum by (consumergroup, topic) (kafka_consumergroup_lag{topic=~"payguard[.].*", topic!~".*[.]DLT"}) > 1000
+        for: 5m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Consumer group {{ $labels.consumergroup }} is lagging on {{ $labels.topic }}"
+          description: "Lag is {{ $value | printf \"%.0f\" }} records for 5 minutes. On Kubernetes KEDA should already be adding consumers (fraud-service, account-service)."
+          runbook_url: "https://github.com/your-github-user/payguard/blob/main/docs/runbooks/kafka-consumer-lag.md"
+
+      - alert: OutboxBacklog
+        # Rows written in the business transaction but not yet published to Kafka.
+        expr: |-
+          max by (application) (payguard_outbox_pending) > 100
+        for: 5m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Outbox backlog in {{ $labels.application }}"
+          description: "{{ $value | printf \"%.0f\" }} outbox events are waiting to be published (Kafka unavailable or the relay is stuck). Events are safe in PostgreSQL and will be sent once Kafka recovers."
+          runbook_url: "https://github.com/your-github-user/payguard/blob/main/docs/runbooks/kafka-consumer-lag.md"
+
+      - alert: OutboxPublishFailures
+        expr: |-
+          sum by (application) (rate(payguard_outbox_publish_failures_total[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Outbox relay in {{ $labels.application }} cannot publish"
+          description: "Publishing to Kafka keeps failing ({{ $value | printf \"%.2f\" }}/s). Check broker health and producer logs."
+          runbook_url: "https://github.com/your-github-user/payguard/blob/main/docs/runbooks/kafka-consumer-lag.md"
+
+      - alert: DeadLetterTopicReceivingMessages
+        # A record lands in <topic>.DLT only after 3 blocking retries failed.
+        expr: |-
+          sum by (topic) (increase(kafka_topic_partition_current_offset{topic=~".+[.]DLT"}[15m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "New records in {{ $labels.topic }}"
+          description: "{{ $value | printf \"%.0f\" }} records were dead-lettered in 15 minutes. Inspect with GET /api/admin/dlt/{{ $labels.topic }}/messages, fix the cause, then replay."
+          runbook_url: "https://github.com/your-github-user/payguard/blob/main/docs/runbooks/dlt-replay.md"
+
+  # ------------------------------------------------------------------------------------------ platform
+  - name: payguard.platform
+    rules:
+      - alert: HighP99Latency
+        # Same budget as the k6 load-test threshold (p99 < 800 ms), alerting at 1 s sustained.
+        expr: |-
+          histogram_quantile(0.99,
+            sum by (application, le) (rate(http_server_requests_seconds_bucket{uri!~"/actuator.*"}[5m]))
+          ) > 1
+        for: 10m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "p99 HTTP latency above 1 s in {{ $labels.application }}"
+          description: "p99 latency is {{ $value | humanizeDuration }} for 10 minutes (SLO: p95 < 300 ms, p99 < 800 ms)."
+          runbook_url: "https://github.com/your-github-user/payguard/blob/main/docs/runbooks/service-health.md"
+
+      - alert: PayGuardServiceDown
+        expr: |-
+          up{job=~"api-gateway|payment-service|account-service|case-service|notification-service"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "{{ $labels.job }} is down"
+          description: "Prometheus cannot scrape {{ $labels.job }} ({{ $labels.instance }}) for 2 minutes."
+          runbook_url: "https://github.com/your-github-user/payguard/blob/main/docs/runbooks/service-health.md"

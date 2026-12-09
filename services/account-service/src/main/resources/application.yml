@@ -1,0 +1,97 @@
+spring:
+  application:
+    name: account-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:5432/payguard_accounts
+    username: accounts_svc
+    password: accounts_pw
+    hikari:
+      maximum-pool-size: 20
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none   # Flyway owns the schema
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    locations: classpath:db/migration,classpath:db/platform
+  kafka:
+    bootstrap-servers: localhost:9094
+    consumer:
+      group-id: account-service
+      auto-offset-reset: earliest
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        linger.ms: 5
+        compression.type: lz4
+    listener:
+      ack-mode: record
+      concurrency: 3
+      observation-enabled: true
+    template:
+      observation-enabled: true
+
+server:
+  port: 8082
+  shutdown: graceful
+  forward-headers-strategy: framework
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4318/v1/traces
+  otlp:
+    metrics:
+      export:
+        enabled: false   # metrics are scraped by Prometheus from /actuator/prometheus
+
+logging:
+  pattern:
+    correlation: "[${spring.application.name:},%X{traceId:-},%X{spanId:-},%X{correlationId:-}] "
+
+payguard:
+  security:
+    jwk-set-uri: http://localhost:8180/realms/payguard/protocol/openid-connect/certs
+    issuer: http://localhost:8180/realms/payguard
+    audience: payguard-api
+  cards:
+    # Dev-only default. In Docker/Kubernetes it comes from a secret (PAYGUARD_CARDS_FINGERPRINT_KEY).
+    fingerprint-key: dev-only-card-fingerprint-key-change-me
+  ledger:
+    reconcile-interval-ms: 60000
+
+springdoc:
+  swagger-ui:
+    oauth:
+      client-id: payguard-web
+      use-pkce-with-authorization-code-grant: true
+      scopes: openid

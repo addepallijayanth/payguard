@@ -1,0 +1,64 @@
+{{- if .Values.kafka.enabled }}
+{{- $k := .Values.kafka }}
+# Apache Kafka managed by the Strimzi operator (kafka.strimzi.io/v1, Strimzi >= 1.0): KRaft mode, no ZooKeeper.
+# One node pool member is both controller and broker (laptop-sized); production would run 3 controllers and
+# 3+ brokers in separate pools with replication factor 3. Bootstrap: {{ $k.name }}-kafka-bootstrap:9092
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaNodePool
+metadata:
+  name: {{ $k.nodePool.name }}
+  labels:
+    strimzi.io/cluster: {{ $k.name }}
+    {{- include "payguard.commonLabels" . | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-2" | nindent 4 }}
+spec:
+  replicas: {{ int $k.nodePool.replicas }}
+  roles:
+    - controller
+    - broker
+  storage:
+    type: jbod
+    volumes:
+      - id: 0
+        type: {{ $k.nodePool.storage.type }}
+        {{- if eq $k.nodePool.storage.type "persistent-claim" }}
+        size: {{ $k.nodePool.storage.size }}
+        deleteClaim: {{ $k.nodePool.storage.deleteClaim }}
+        {{- with $k.nodePool.storage.class }}
+        class: {{ . }}
+        {{- end }}
+        {{- end }}
+        kraftMetadata: shared
+  resources:
+    {{- toYaml $k.nodePool.resources | nindent 4 }}
+  jvmOptions:
+    {{- toYaml $k.nodePool.jvmOptions | nindent 4 }}
+---
+apiVersion: kafka.strimzi.io/v1
+kind: Kafka
+metadata:
+  name: {{ $k.name }}
+  labels:
+    {{- include "payguard.commonLabels" . | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-2" | nindent 4 }}
+spec:
+  kafka:
+    version: {{ $k.version | quote }}
+    metadataVersion: {{ $k.metadataVersion | quote }}
+    listeners:
+      # Plain internal listener, as in Docker Compose. Production: tls: true plus mTLS or SCRAM-SHA-512 users
+      # (KafkaUser resources) and ACLs per service.
+      - name: plain
+        port: 9092
+        type: internal
+        tls: false
+    config:
+      {{- toYaml $k.config | nindent 6 }}
+  entityOperator:
+    # Topic Operator reconciles the KafkaTopic resources in templates/kafka-topics.yaml.
+    topicOperator:
+      resources:
+        {{- toYaml $k.topicOperator.resources | nindent 8 }}
+{{- end }}

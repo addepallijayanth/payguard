@@ -1,0 +1,81 @@
+# kube-prometheus-stack 94.6.0 for a laptop (bootstrap.sh --with-monitoring), namespace "monitoring".
+# Prometheus picks up every ServiceMonitor/PodMonitor/PrometheusRule in the cluster; Grafana loads the PayGuard
+# dashboards from ConfigMaps labelled grafana_dashboard=1 and is served at http://localhost/grafana/ through
+# the PayGuard Gateway (HTTPRoute created by bootstrap.sh).
+
+# Components that do not exist or do not matter on kind / Docker Desktop.
+alertmanager:
+  enabled: false # alerts still evaluate; see them in Grafana (Alerting) or Prometheus /alerts
+kubeEtcd:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeProxy:
+  enabled: false
+
+prometheus-node-exporter:
+  # Docker Desktop's VM root is not a shared mount; the host root filesystem mount would fail.
+  hostRootFsMount:
+    enabled: false
+
+prometheus:
+  prometheusSpec:
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    retention: 2d
+    scrapeInterval: 15s
+    evaluationInterval: 15s
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        memory: 1536Mi
+
+grafana:
+  adminPassword: admin # local demo value, same as compose.yaml
+  grafana.ini:
+    server:
+      root_url: "%(protocol)s://%(domain)s/grafana/"
+      serve_from_sub_path: true
+    auth.anonymous:
+      enabled: true
+      org_role: Viewer
+    analytics:
+      reporting_enabled: false
+      check_for_updates: false
+  sidecar:
+    datasources:
+      # The PayGuard dashboards reference the Prometheus datasource by uid "prometheus".
+      uid: prometheus
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"
+      searchNamespace: ALL
+  resources:
+    requests:
+      cpu: 50m
+      memory: 192Mi
+    limits:
+      memory: 512Mi
+
+kube-state-metrics:
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+prometheusOperator:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 96Mi
+    limits:
+      memory: 384Mi

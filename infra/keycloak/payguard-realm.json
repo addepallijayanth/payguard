@@ -1,0 +1,149 @@
+{
+  "realm": "payguard",
+  "displayName": "PayGuard",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": true,
+  "failureFactor": 10,
+  "accessTokenLifespan": 900,
+  "ssoSessionIdleTimeout": 3600,
+  "ssoSessionMaxLifespan": 28800,
+  "roles": {
+    "realm": [
+      { "name": "CUSTOMER", "description": "Bank customer: sees and pays from their own accounts" },
+      { "name": "ANALYST", "description": "Fraud analyst: reviews cases and sees all payments" },
+      { "name": "ADMIN", "description": "Platform administrator: ledger, audit, dead-letter replay, fraud rules" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "payguard-web",
+      "name": "PayGuard web app",
+      "description": "React SPA and Swagger UI (Authorization Code + PKCE)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": true,
+      "rootUrl": "http://localhost:3000",
+      "baseUrl": "/",
+      "redirectUris": [
+        "http://localhost:3000/*",
+        "http://localhost:5173/*",
+        "http://localhost:8080/*",
+        "http://localhost/*"
+      ],
+      "webOrigins": ["+"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:3000/*##http://localhost:5173/*##http://localhost/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "payguard-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "payguard-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "payguard-cli",
+      "name": "PayGuard CLI (Postman, simulator, k6)",
+      "description": "LOCAL DEVELOPMENT ONLY: resource-owner password grant for tools and load tests",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": true,
+      "protocolMappers": [
+        {
+          "name": "payguard-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "payguard-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "payguard-copilot",
+      "name": "PayGuard AI copilot (service account)",
+      "description": "Client credentials for MCP tool calls. Read-only use; role ANALYST.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "dev-only-copilot-secret",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": true,
+      "protocolMappers": [
+        {
+          "name": "payguard-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "payguard-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    { "username": "service-account-payguard-copilot", "enabled": true, "serviceAccountClientId": "payguard-copilot", "realmRoles": ["ANALYST"] },
+    { "username": "alice", "enabled": true, "emailVerified": true, "firstName": "Alice", "lastName": "Sharma", "email": "alice@payguard.example", "credentials": [{ "type": "password", "value": "PayGuard-2026", "temporary": false }], "realmRoles": ["CUSTOMER"] },
+    { "username": "bob", "enabled": true, "emailVerified": true, "firstName": "Bob", "lastName": "Mehta", "email": "bob@payguard.example", "credentials": [{ "type": "password", "value": "PayGuard-2026", "temporary": false }], "realmRoles": ["CUSTOMER"] },
+    { "username": "carol", "enabled": true, "emailVerified": true, "firstName": "Carol", "lastName": "Iyer", "email": "carol@payguard.example", "credentials": [{ "type": "password", "value": "PayGuard-2026", "temporary": false }], "realmRoles": ["CUSTOMER"] },
+    { "username": "analyst", "enabled": true, "emailVerified": true, "firstName": "Priya", "lastName": "Nair", "email": "analyst@payguard.example", "credentials": [{ "type": "password", "value": "PayGuard-2026", "temporary": false }], "realmRoles": ["ANALYST"] },
+    { "username": "admin", "enabled": true, "emailVerified": true, "firstName": "Arjun", "lastName": "Rao", "email": "admin@payguard.example", "credentials": [{ "type": "password", "value": "PayGuard-2026", "temporary": false }], "realmRoles": ["ADMIN", "ANALYST"] },
+    { "username": "cust01", "enabled": true, "emailVerified": true, "firstName": "Customer", "lastName": "01", "email": "cust01@payguard.example", "credentials": [{ "type": "password", "value": "PayGuard-2026", "temporary": false }], "realmRoles": ["CUSTOMER"] },
+    { "username": "cust02", "enabled": true, "emailVerified": true, "firstName": "Customer", "lastName": "02", "email": "cust02@payguard.example", "credentials": [{ "type": "password", "value": "PayGuard-2026", "temporary": false }], "realmRoles": ["CUSTOMER"] },
+    { "username": "cust03", "enabled": true, "emailVerified": true, "firstName": "Customer", "lastName": "03", "email": "cust03@payguard.example", "credentials": [{ "type": "password", "value": "PayGuard-2026", "temporary": false }], "realmRoles": ["CUSTOMER"] },
+    { "username": "cust04", "enabled": true, "emailVerified": true, "firstName": "Customer", "lastName": "04", "email": "cust04@payguard.example", "credentials": [{ "type": "password", "value": "PayGuard-2026", "temporary": false }], "realmRoles": ["CUSTOMER"] },
+    { "username": "cust05", "enabled": true, "emailVerified": true, "firstName": "Customer", "lastName": "05", "email": "cust05@payguard.example", "credentials": [{ "type": "password", "value": "PayGuard-2026", "temporary": false }], "realmRoles": ["CUSTOMER"] },
+    { "username": "cust06", "enabled": true, "emailVerified": true, "firstName": "Customer", "lastName": "06", "email": "cust06@payguard.example", "credentials": [{ "type": "password", "value": "PayGuard-2026", "temporary": false }], "realmRoles": ["CUSTOMER"] },
+    { "username": "cust07", "enabled": true, "emailVerified": true, "firstName": "Customer", "lastName": "07", "email": "cust07@payguard.example", "credentials": [{ "type": "password", "value": "PayGuard-2026", "temporary": false }], "realmRoles": ["CUSTOMER"] },
+    { "username": "cust08", "enabled": true, "emailVerified": true, "firstName": "Customer", "lastName": "08", "email": "cust08@payguard.example", "credentials": [{ "type": "password", "value": "PayGuard-2026", "temporary": false }], "realmRoles": ["CUSTOMER"] },
+    { "username": "cust09", "enabled": true, "emailVerified": true, "firstName": "Customer", "lastName": "09", "email": "cust09@payguard.example", "credentials": [{ "type": "password", "value": "PayGuard-2026", "temporary": false }], "realmRoles": ["CUSTOMER"] },
+    { "username": "cust10", "enabled": true, "emailVerified": true, "firstName": "Customer", "lastName": "10", "email": "cust10@payguard.example", "credentials": [{ "type": "password", "value": "PayGuard-2026", "temporary": false }], "realmRoles": ["CUSTOMER"] },
+    { "username": "cust11", "enabled": true, "emailVerified": true, "firstName": "Customer", "lastName": "11", "email": "cust11@payguard.example", "credentials": [{ "type": "password", "value": "PayGuard-2026", "temporary": false }], "realmRoles": ["CUSTOMER"] },
+    { "username": "cust12", "enabled": true, "emailVerified": true, "firstName": "Customer", "lastName": "12", "email": "cust12@payguard.example", "credentials": [{ "type": "password", "value": "PayGuard-2026", "temporary": false }], "realmRoles": ["CUSTOMER"] },
+    { "username": "cust13", "enabled": true, "emailVerified": true, "firstName": "Customer", "lastName": "13", "email": "cust13@payguard.example", "credentials": [{ "type": "password", "value": "PayGuard-2026", "temporary": false }], "realmRoles": ["CUSTOMER"] },
+    { "username": "cust14", "enabled": true, "emailVerified": true, "firstName": "Customer", "lastName": "14", "email": "cust14@payguard.example", "credentials": [{ "type": "password", "value": "PayGuard-2026", "temporary": false }], "realmRoles": ["CUSTOMER"] },
+    { "username": "cust15", "enabled": true, "emailVerified": true, "firstName": "Customer", "lastName": "15", "email": "cust15@payguard.example", "credentials": [{ "type": "password", "value": "PayGuard-2026", "temporary": false }], "realmRoles": ["CUSTOMER"] },
+    { "username": "cust16", "enabled": true, "emailVerified": true, "firstName": "Customer", "lastName": "16", "email": "cust16@payguard.example", "credentials": [{ "type": "password", "value": "PayGuard-2026", "temporary": false }], "realmRoles": ["CUSTOMER"] },
+    { "username": "cust17", "enabled": true, "emailVerified": true, "firstName": "Customer", "lastName": "17", "email": "cust17@payguard.example", "credentials": [{ "type": "password", "value": "PayGuard-2026", "temporary": false }], "realmRoles": ["CUSTOMER"] },
+    { "username": "cust18", "enabled": true, "emailVerified": true, "firstName": "Customer", "lastName": "18", "email": "cust18@payguard.example", "credentials": [{ "type": "password", "value": "PayGuard-2026", "temporary": false }], "realmRoles": ["CUSTOMER"] },
+    { "username": "cust19", "enabled": true, "emailVerified": true, "firstName": "Customer", "lastName": "19", "email": "cust19@payguard.example", "credentials": [{ "type": "password", "value": "PayGuard-2026", "temporary": false }], "realmRoles": ["CUSTOMER"] },
+    { "username": "cust20", "enabled": true, "emailVerified": true, "firstName": "Customer", "lastName": "20", "email": "cust20@payguard.example", "credentials": [{ "type": "password", "value": "PayGuard-2026", "temporary": false }], "realmRoles": ["CUSTOMER"] }
+  ]
+}

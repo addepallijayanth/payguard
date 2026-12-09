@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FundsReserved",
+  "type": "object",
+  "required": ["paymentId", "accountId", "holdId", "amountMinor", "currency", "availableAfterMinor"],
+  "properties": {
+    "paymentId": { "type": "string", "format": "uuid" },
+    "accountId": { "type": "string", "format": "uuid" },
+    "holdId": { "type": "string", "format": "uuid" },
+    "amountMinor": { "type": "integer", "minimum": 1 },
+    "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+    "availableAfterMinor": { "type": "integer" }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,89 @@
+# Dependabot version updates (security updates are enabled separately in Settings -> Code security).
+# A short cooldown skips brand-new releases for a few days, a cheap defence against compromised packages.
+version: 2
+updates:
+  # Java: the root pom aggregates every module (libs and services).
+  - package-ecosystem: maven
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 5
+    open-pull-requests-limit: 10
+    groups:
+      spring:
+        patterns: ["org.springframework*", "io.micrometer*", "io.opentelemetry*"]
+        update-types: [minor, patch]
+      maven-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # Python (uv projects: pyproject.toml, uv.lock once committed)
+  - package-ecosystem: uv
+    directories:
+      - "/services/fraud-service"
+      - "/tools/simulator"
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 5
+    groups:
+      python-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # Web (React + Vite)
+  - package-ecosystem: npm
+    directory: "/web"
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 5
+    open-pull-requests-limit: 10
+    groups:
+      npm-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # Base images in Dockerfiles
+  - package-ecosystem: docker
+    directories:
+      - "/infra/docker"
+      - "/services/fraud-service"
+      - "/tools/simulator"
+      - "/web"
+    schedule:
+      interval: weekly
+      day: tuesday
+    cooldown:
+      default-days: 5
+
+  # Images pinned in compose.yaml
+  - package-ecosystem: docker-compose
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: tuesday
+    cooldown:
+      default-days: 5
+
+  # GitHub Actions used by the workflows
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: wednesday
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # Terraform providers (Azure IaC, never applied by CI)
+  - package-ecosystem: terraform
+    directory: "/deploy/azure/terraform"
+    schedule:
+      interval: monthly

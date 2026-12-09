@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PaymentStatusChanged",
+  "type": "object",
+  "required": ["paymentId", "customerId", "fromAccountId", "toAccountId", "amountMinor", "currency", "status", "channel", "createdAt", "updatedAt"],
+  "properties": {
+    "paymentId": { "type": "string", "format": "uuid" },
+    "customerId": { "type": "string" },
+    "fromAccountId": { "type": "string", "format": "uuid" },
+    "toAccountId": { "type": "string", "format": "uuid" },
+    "amountMinor": { "type": "integer", "minimum": 1 },
+    "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+    "previousStatus": { "type": ["string", "null"] },
+    "status": { "type": "string", "enum": ["PENDING", "FUNDS_RESERVED", "IN_REVIEW", "APPROVED", "COMPLETED", "DECLINED", "FAILED"] },
+    "reason": { "type": ["string", "null"] },
+    "riskScore": { "type": ["number", "null"] },
+    "decision": { "type": ["string", "null"] },
+    "channel": { "type": "string" },
+    "merchantCategory": { "type": ["string", "null"] },
+    "country": { "type": ["string", "null"] },
+    "deviceId": { "type": ["string", "null"] },
+    "caseId": { "type": ["string", "null"] },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "updatedAt": { "type": "string", "format": "date-time" }
+  },
+  "additionalProperties": false
+}

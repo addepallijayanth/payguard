@@ -1,0 +1,17 @@
+# Gitleaks configuration (used by .github/workflows/security.yml through GITLEAKS_CONFIG).
+# Keeps every default rule and allowlists only the LOCAL DEMO values that are public on purpose
+# (documented in README.md, .env.example and infra/keycloak/payguard-realm.json). Anything else that looks
+# like a credential still fails the scan.
+title = "PayGuard gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Documented local demo credentials (never used outside a laptop or CI)"
+regexes = [
+  '''PayGuard-2026''',
+  '''dev-only-[a-z0-9-]+''',
+  '''local-demo-[a-z0-9-]+''',
+  '''\b(accounts|payments|cases|copilot|mlflow|debezium)_pw\b''',
+]

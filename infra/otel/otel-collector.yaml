@@ -1,0 +1,46 @@
+# OpenTelemetry Collector: receives OTLP traces from every service (Java and Python) and forwards them to Tempo.
+# Metrics are scraped by Prometheus directly; logs are shipped by Alloy from container stdout.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 25
+  batch:
+    send_batch_size: 1024
+    timeout: 2s
+  # Health checks and metrics scrapes are noise in traces.
+  filter/noise:
+    error_mode: ignore
+    traces:
+      span:
+        - 'IsMatch(attributes["url.path"], "/actuator.*")'
+        - 'IsMatch(attributes["http.route"], "/actuator.*")'
+        - 'IsMatch(attributes["url.path"], "/health|/metrics")'
+
+exporters:
+  otlp/tempo:
+    endpoint: tempo:4317
+    tls:
+      insecure: true
+  debug:
+    verbosity: basic
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/noise, batch]
+      exporters: [otlp/tempo]

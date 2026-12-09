@@ -1,0 +1,100 @@
+{{- if .Values.monitoring.enabled }}
+{{- /*
+  Prometheus Operator scrape configs (kube-prometheus-stack). The scrape "job" label defaults to the Service
+  name, which equals the Docker Compose job names, so infra/prometheus/alerts.yml and the Grafana dashboards work
+  unchanged in both environments.
+*/ -}}
+{{- range $name, $svc := .Values.services }}
+{{- if eq (include "payguard.serviceEnabled" (dict "root" $ "name" $name "svc" $svc)) "true" }}
+{{- $cfg := include "payguard.serviceConfig" (dict "root" $ "svc" $svc) | fromYaml }}
+{{- if $cfg.metricsPath }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "payguard.labels" (dict "root" $ "name" $name "component" "app") | nindent 4 }}
+    {{- with $.Values.monitoring.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  annotations:
+    {{- include "payguard.syncWave" "1" | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "payguard.selectorLabels" (dict "root" $ "name" $name) | nindent 6 }}
+  endpoints:
+    - port: http
+      path: {{ $cfg.metricsPath }}
+      interval: {{ $.Values.monitoring.interval }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if .Values.keycloak.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: keycloak
+  labels:
+    {{- include "payguard.labels" (dict "root" . "name" "keycloak" "component" "infra") | nindent 4 }}
+    {{- with .Values.monitoring.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  annotations:
+    {{- include "payguard.syncWave" "1" | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "payguard.selectorLabels" (dict "root" . "name" "keycloak") | nindent 6 }}
+  endpoints:
+    - port: management
+      path: /metrics
+      interval: {{ .Values.monitoring.interval }}
+{{- end }}
+{{- if .Values.kafka.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: kafka-exporter
+  labels:
+    {{- include "payguard.labels" (dict "root" . "name" "kafka-exporter" "component" "infra") | nindent 4 }}
+    {{- with .Values.monitoring.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  annotations:
+    {{- include "payguard.syncWave" "1" | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "payguard.selectorLabels" (dict "root" . "name" "kafka-exporter") | nindent 6 }}
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+{{- end }}
+{{- if .Values.postgres.enabled }}
+---
+# CloudNativePG recommends a user-managed PodMonitor (spec.monitoring.enablePodMonitor is deprecated).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ .Values.postgres.name }}
+  labels:
+    {{- include "payguard.commonLabels" . | nindent 4 }}
+    {{- with .Values.monitoring.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  annotations:
+    {{- include "payguard.syncWave" "1" | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      cnpg.io/cluster: {{ .Values.postgres.name }}
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 30s
+{{- end }}
+{{- end }}

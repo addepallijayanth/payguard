@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CaseResolved",
+  "type": "object",
+  "required": ["caseId", "paymentId", "resolution", "decidedBy", "confirmedFraud"],
+  "properties": {
+    "caseId": { "type": "string", "format": "uuid" },
+    "paymentId": { "type": "string", "format": "uuid" },
+    "resolution": { "type": "string", "enum": ["APPROVED", "DECLINED"] },
+    "decidedBy": { "type": "string" },
+    "note": { "type": ["string", "null"] },
+    "confirmedFraud": { "type": "boolean" }
+  },
+  "additionalProperties": false
+}

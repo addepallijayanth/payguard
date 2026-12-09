@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://payguard.dev/contracts/events/envelope.schema.json",
+  "title": "EventEnvelope",
+  "type": "object",
+  "required": ["eventId", "eventType", "eventVersion", "occurredAt", "source", "correlationId", "aggregateId", "payload"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "eventType": {
+      "type": "string",
+      "enum": ["ReserveFunds", "ReleaseFunds", "SettleFunds", "FundsReserved", "FundsRejected", "FundsReleased",
+               "FundsSettled", "FundsSettlementFailed", "ScoreRisk", "RiskScored", "OpenCase", "CaseOpened",
+               "CaseResolved", "PaymentStatusChanged"]
+    },
+    "eventVersion": { "type": "integer", "minimum": 1 },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "source": { "type": "string", "minLength": 1 },
+    "correlationId": { "type": "string", "minLength": 1 },
+    "causationId": { "type": ["string", "null"] },
+    "aggregateId": { "type": "string", "minLength": 1 },
+    "payload": { "type": "object" }
+  },
+  "additionalProperties": false
+}

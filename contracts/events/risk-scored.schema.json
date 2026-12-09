@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RiskScored",
+  "type": "object",
+  "required": ["paymentId", "score", "decision", "reasons", "rulesTriggered", "modelVersion", "latencyMs", "features"],
+  "properties": {
+    "paymentId": { "type": "string", "format": "uuid" },
+    "score": { "type": "number", "minimum": 0, "maximum": 1 },
+    "decision": { "type": "string", "enum": ["APPROVE", "REVIEW", "DECLINE"] },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["code", "description", "contribution"],
+        "properties": {
+          "code": { "type": "string" },
+          "description": { "type": "string" },
+          "contribution": { "type": "number" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "rulesTriggered": { "type": "array", "items": { "type": "string" } },
+    "modelVersion": { "type": "string" },
+    "latencyMs": { "type": "number", "minimum": 0 },
+    "features": { "type": "object", "additionalProperties": { "type": "number" } }
+  },
+  "additionalProperties": false
+}

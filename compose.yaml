@@ -1,0 +1,581 @@
+# =====================================================================================================
+# PayGuard - full local stack.  Everything is open source and runs on your machine (cost: 0).
+#
+#   docker compose up -d --build                      core platform + observability (~6 GB RAM)
+#   docker compose --profile ai up -d --build         + local LLM (Ollama) and the AI copilot (~10 GB RAM)
+#   docker compose --profile sim up simulator         + traffic generator
+#   docker compose --profile ml up -d mlflow          + MLflow tracking server
+#   OUTBOX_RELAY_ENABLED=false docker compose --profile cdc up -d   outbox via Debezium CDC instead of polling
+#
+# URLs: app http://localhost:3000 · API http://localhost:8080/swagger-ui.html · Keycloak http://localhost:8180
+#       Grafana http://localhost:3001 · Kafka UI http://localhost:8090 · Prometheus http://localhost:9090
+# Demo users and passwords: see README.md (local demo values only).
+# =====================================================================================================
+name: payguard
+
+x-java-common: &java-common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-java-env: &java-env
+  SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  PAYGUARD_SECURITY_JWK_SET_URI: http://keycloak:8080/realms/payguard/protocol/openid-connect/certs
+  PAYGUARD_SECURITY_ISSUER: http://localhost:8180/realms/payguard
+  PAYGUARD_SECURITY_AUDIENCE: payguard-api
+  PAYGUARD_OPENAPI_SERVER_URL: http://localhost:8080
+  PAYGUARD_OPENAPI_AUTH_URL: http://localhost:8180/realms/payguard/protocol/openid-connect/auth
+  PAYGUARD_OPENAPI_TOKEN_URL: http://localhost:8180/realms/payguard/protocol/openid-connect/token
+  PAYGUARD_OUTBOX_RELAY_ENABLED: ${OUTBOX_RELAY_ENABLED:-true}
+  MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://otel-collector:4318/v1/traces
+  MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
+  JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError -XX:+UseG1GC"
+
+x-java-build: &java-build
+  context: .
+  dockerfile: infra/docker/java-service.Dockerfile
+
+services:
+  # ------------------------------------------------------------------------------------- data & messaging
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    command: ["postgres", "-c", "wal_level=logical", "-c", "max_connections=300", "-c", "shared_buffers=256MB"]
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  valkey:
+    image: valkey/valkey:8.1-alpine
+    restart: unless-stopped
+    command: ["valkey-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  kafka:
+    image: apache/kafka:4.1.0
+    hostname: kafka
+    restart: unless-stopped
+    ports:
+      - "9094:9094"
+    environment:
+      CLUSTER_ID: 5L6g3nShT-eMCtK--X86sw
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_NUM_PARTITIONS: 6
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+      start_period: 20s
+
+  kafka-init:
+    image: apache/kafka:4.1.0
+    entrypoint: ["/bin/bash", "/scripts/create-topics.sh"]
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+    volumes:
+      - ./infra/kafka:/scripts:ro
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: "no"
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    restart: unless-stopped
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_HOSTNAME: http://localhost:8180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      KC_METRICS_ENABLED: "true"
+    ports:
+      - "8180:8080"
+    volumes:
+      - ./infra/keycloak/payguard-realm.json:/opt/keycloak/data/import/payguard-realm.json:ro
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  # ------------------------------------------------------------------------------------- PayGuard services
+  account-service:
+    <<: *java-common
+    build:
+      <<: *java-build
+      args:
+        SERVICE: account-service
+    image: payguard/account-service:local
+    ports:
+      - "8082:8082"
+    environment:
+      <<: *java-env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/payguard_accounts
+      SPRING_DATASOURCE_USERNAME: accounts_svc
+      SPRING_DATASOURCE_PASSWORD: accounts_pw
+      PAYGUARD_CARDS_FINGERPRINT_KEY: ${CARD_FINGERPRINT_KEY:-local-demo-card-fingerprint-key}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8082 && printf 'GET /actuator/health/readiness HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          memory: 768m
+
+  payment-service:
+    <<: *java-common
+    build:
+      <<: *java-build
+      args:
+        SERVICE: payment-service
+    image: payguard/payment-service:local
+    ports:
+      - "8081:8081"
+    environment:
+      <<: *java-env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/payguard_payments
+      SPRING_DATASOURCE_USERNAME: payments_svc
+      SPRING_DATASOURCE_PASSWORD: payments_pw
+      PAYGUARD_CLIENTS_ACCOUNT_SERVICE_URL: http://account-service:8082
+      PAYGUARD_SAGA_RESERVE_TIMEOUT: PT30S
+      PAYGUARD_SAGA_RISK_TIMEOUT: PT5S
+      PAYGUARD_SAGA_SETTLE_TIMEOUT: PT30S
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8081 && printf 'GET /actuator/health/readiness HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          memory: 768m
+
+  case-service:
+    <<: *java-common
+    build:
+      <<: *java-build
+      args:
+        SERVICE: case-service
+    image: payguard/case-service:local
+    ports:
+      - "8083:8083"
+    environment:
+      <<: *java-env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/payguard_cases
+      SPRING_DATASOURCE_USERNAME: cases_svc
+      SPRING_DATASOURCE_PASSWORD: cases_pw
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8083 && printf 'GET /actuator/health/readiness HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          memory: 640m
+
+  notification-service:
+    <<: *java-common
+    build:
+      <<: *java-build
+      args:
+        SERVICE: notification-service
+    image: payguard/notification-service:local
+    ports:
+      - "8084:8084"
+    environment:
+      <<: *java-env
+      PAYGUARD_WEBSOCKET_ALLOWED_ORIGINS: "http://localhost:3000,http://localhost:5173,http://localhost:8080"
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8084 && printf 'GET /actuator/health/readiness HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+
+  api-gateway:
+    <<: *java-common
+    build:
+      <<: *java-build
+      args:
+        SERVICE: api-gateway
+    image: payguard/api-gateway:local
+    ports:
+      - "8080:8080"
+    environment:
+      <<: *java-env
+      SPRING_DATA_REDIS_HOST: valkey
+      SPRING_DATA_REDIS_PORT: "6379"
+      PAYGUARD_ROUTES_PAYMENT_URI: http://payment-service:8081
+      PAYGUARD_ROUTES_ACCOUNT_URI: http://account-service:8082
+      PAYGUARD_ROUTES_CASE_URI: http://case-service:8083
+      PAYGUARD_ROUTES_NOTIFICATION_URI: ws://notification-service:8084
+      PAYGUARD_ROUTES_COPILOT_URI: http://ai-copilot-service:8085
+      PAYGUARD_ROUTES_FRAUD_URI: http://fraud-service:8000
+      PAYGUARD_RATELIMIT_REPLENISH_RATE: "50"
+      PAYGUARD_RATELIMIT_BURST_CAPACITY: "100"
+      PAYGUARD_SECURITY_ALLOWED_ORIGINS: "http://localhost:3000,http://localhost:5173"
+    depends_on:
+      valkey:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health/readiness HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+
+  fraud-service:
+    build:
+      context: ./services/fraud-service
+    image: payguard/fraud-service:local
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_ENABLED: "true"
+      REDIS_URL: redis://valkey:6379/0
+      AUTH_ENABLED: "true"
+      JWKS_URL: http://keycloak:8080/realms/payguard/protocol/openid-connect/certs
+      JWT_ISSUER: http://localhost:8180/realms/payguard
+      JWT_AUDIENCE: payguard-api
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_SERVICE_NAME: fraud-service
+      LOG_LEVEL: INFO
+    depends_on:
+      valkey:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    deploy:
+      resources:
+        limits:
+          memory: 768m
+
+  web:
+    build:
+      context: ./web
+    image: payguard/web:local
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    environment:
+      KEYCLOAK_URL: http://localhost:8180
+      KEYCLOAK_REALM: payguard
+      KEYCLOAK_CLIENT_ID: payguard-web
+      GATEWAY_UPSTREAM: http://api-gateway:8080
+    depends_on:
+      - api-gateway
+
+  # ------------------------------------------------------------------------------------- AI (profile: ai)
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ai"]
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  ollama-pull:
+    image: ollama/ollama:latest
+    profiles: ["ai"]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      CHAT_MODEL: ${PAYGUARD_AI_CHAT_MODEL:-llama3.2:3b}
+      EMBED_MODEL: ${PAYGUARD_AI_EMBEDDING_MODEL:-nomic-embed-text}
+    entrypoint: ["/bin/sh", "-c", "ollama pull $$CHAT_MODEL && ollama pull $$EMBED_MODEL"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+    restart: "no"
+
+  ai-copilot-service:
+    <<: *java-common
+    profiles: ["ai"]
+    build:
+      <<: *java-build
+      args:
+        SERVICE: ai-copilot-service
+    image: payguard/ai-copilot-service:local
+    ports:
+      - "8085:8085"
+    environment:
+      <<: *java-env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/payguard_copilot
+      SPRING_DATASOURCE_USERNAME: copilot_svc
+      SPRING_DATASOURCE_PASSWORD: copilot_pw
+      SPRING_AI_OLLAMA_BASE_URL: http://ollama:11434
+      PAYGUARD_AI_PROVIDER: ${PAYGUARD_AI_PROVIDER:-ollama}
+      PAYGUARD_AI_CHAT_MODEL: ${PAYGUARD_AI_CHAT_MODEL:-llama3.2:3b}
+      PAYGUARD_AI_EMBEDDING_MODEL: ${PAYGUARD_AI_EMBEDDING_MODEL:-nomic-embed-text}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-not-configured}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com}
+      OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-5-mini}
+      PAYGUARD_COPILOT_CLIENTS_CASE_SERVICE_URL: http://case-service:8083
+      PAYGUARD_COPILOT_CLIENTS_PAYMENT_SERVICE_URL: http://payment-service:8081
+      PAYGUARD_COPILOT_CLIENTS_ACCOUNT_SERVICE_URL: http://account-service:8082
+      PAYGUARD_COPILOT_CLIENTS_FRAUD_SERVICE_URL: http://fraud-service:8000
+      PAYGUARD_COPILOT_TOKEN_URI: http://keycloak:8080/realms/payguard/protocol/openid-connect/token
+      PAYGUARD_COPILOT_SERVICE_CLIENT_SECRET: ${COPILOT_CLIENT_SECRET:-dev-only-copilot-secret}
+      PAYGUARD_COPILOT_MCP_API_KEY: ${MCP_API_KEY:-local-demo-mcp-key}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ollama-pull:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8085 && printf 'GET /actuator/health/readiness HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          memory: 768m
+
+  # ------------------------------------------------------------------------------------- tools
+  simulator:
+    profiles: ["sim"]
+    build:
+      context: ./tools/simulator
+    image: payguard/simulator:local
+    environment:
+      PAYGUARD_DEMO_PASSWORD: ${PAYGUARD_DEMO_PASSWORD:-PayGuard-2026}
+    command: ["--base-url", "http://api-gateway:8080", "--keycloak-url", "http://keycloak:8080",
+              "--tps", "${SIM_TPS:-2}", "--duration", "${SIM_DURATION:-600}", "--scenario", "${SIM_SCENARIO:-mixed}",
+              "--fraud-rate", "${SIM_FRAUD_RATE:-0.05}"]
+    depends_on:
+      - api-gateway
+
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:latest
+    profiles: ["ml"]
+    restart: unless-stopped
+    command: ["mlflow", "server", "--host", "0.0.0.0", "--port", "5000",
+              "--backend-store-uri", "sqlite:////mlflow/mlflow.db", "--default-artifact-root", "/mlflow/artifacts"]
+    ports:
+      - "5000:5000"
+    volumes:
+      - mlflow-data:/mlflow
+
+  kafka-ui:
+    image: ghcr.io/kafbat/kafka-ui:latest
+    restart: unless-stopped
+    ports:
+      - "8090:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: payguard-local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      DYNAMIC_CONFIG_ENABLED: "true"
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  # ------------------------------------------------------------------------------------- CDC (profile: cdc)
+  kafka-connect:
+    image: quay.io/debezium/connect:3.2
+    profiles: ["cdc"]
+    restart: unless-stopped
+    ports:
+      - "8093:8083"
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: payguard-connect
+      CONFIG_STORAGE_TOPIC: payguard.connect.configs
+      OFFSET_STORAGE_TOPIC: payguard.connect.offsets
+      STATUS_STORAGE_TOPIC: payguard.connect.statuses
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+
+  connect-init:
+    image: curlimages/curl:8.11.1
+    profiles: ["cdc"]
+    entrypoint: ["/bin/sh", "/connectors/register-connectors.sh"]
+    volumes:
+      - ./infra/debezium:/connectors:ro
+    depends_on:
+      - kafka-connect
+    restart: "no"
+
+  # ------------------------------------------------------------------------------------- observability
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.130.0
+    restart: unless-stopped
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./infra/otel/otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+    depends_on:
+      - tempo
+
+  tempo:
+    image: grafana/tempo:2.8.0
+    restart: unless-stopped
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    user: "0"
+    volumes:
+      - ./infra/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    ports:
+      - "3200:3200"
+
+  loki:
+    image: grafana/loki:3.5.0
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    user: "0"
+    volumes:
+      - ./infra/loki/loki.yaml:/etc/loki/loki.yaml:ro
+      - loki-data:/loki
+    ports:
+      - "3100:3100"
+
+  alloy:
+    image: grafana/alloy:latest
+    restart: unless-stopped
+    command: ["run", "--server.http.listen-addr=0.0.0.0:12345", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
+    volumes:
+      - ./infra/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      - loki
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.enable-remote-write-receiver
+      - --enable-feature=exemplar-storage
+      - --storage.tsdb.retention.time=3d
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_FEATURE_TOGGLES_ENABLE: traceqlEditor
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3001:3000"
+    depends_on:
+      - prometheus
+      - tempo
+      - loki
+
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.9.0
+    restart: unless-stopped
+    command: ["--kafka.server=kafka:9092"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+volumes:
+  pg-data:
+  kafka-data:
+  ollama-models:
+  mlflow-data:
+  tempo-data:
+  loki-data:
+  prometheus-data:
+  grafana-data:

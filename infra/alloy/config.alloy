@@ -1,0 +1,54 @@
+// Grafana Alloy: discovers the PayGuard containers through the Docker socket and ships their stdout to Loki.
+// No logging code in the services: they log to stdout (12-factor) with trace and correlation ids in every line.
+
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "payguard" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    target_label  = "project"
+  }
+}
+
+loki.source.docker "payguard" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.docker.containers.targets
+  relabel_rules = discovery.relabel.payguard.rules
+  forward_to    = [loki.process.payguard.receiver]
+}
+
+// Extract trace ids so Grafana can jump from a log line straight to its trace in Tempo.
+loki.process "payguard" {
+  stage.regex {
+    expression = "\\[[^,\\]]*,(?P<trace_id>[0-9a-f]{32}),"
+  }
+
+  stage.structured_metadata {
+    values = {
+      trace_id = "",
+    }
+  }
+
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

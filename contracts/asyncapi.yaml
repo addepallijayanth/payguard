@@ -1,0 +1,780 @@
+asyncapi: 3.0.0
+info:
+  title: PayGuard events
+  version: 1.0.0
+  description: |
+    Kafka contract of PayGuard, the event-driven payments and fraud-detection platform. Source of truth for
+    topics, keys and payloads (with docs/contracts.md section 7 and the JSON Schemas in contracts/events/).
+
+    **Envelope.** Every record value is a UTF-8 JSON envelope (`events/envelope.schema.json`):
+    `eventId` (UUIDv7), `eventType`, `eventVersion`, `occurredAt`, `source`, `correlationId` (the paymentId),
+    `causationId`, `aggregateId` and a type-specific `payload`. The Kafka header `eventType` duplicates the type and
+    `traceparent` carries the W3C trace context, so one trace spans HTTP -> outbox -> Kafka -> consumers.
+
+    **Keys and ordering.** Commands to account-service and fraud-service are keyed by the **payer accountId**, which
+    serialises all work on one account in one partition (no concurrent holds on the same balance). Events are keyed
+    by **paymentId**, so every step of one payment's saga is consumed in order. Each topic has 6 partitions
+    (replication 1 locally, 3 in production).
+
+    **Delivery.** At-least-once. Producers write to a transactional outbox in the same database transaction as the
+    state change, and a relay (or Debezium CDC) publishes it. Consumers are idempotent (`processed_event` table or
+    Redis `SET NX` on `eventId`). Failed records get 3 blocking retries with exponential back-off (keeping per-key
+    order), then go to `<topic>.DLT` with Spring Kafka's exception headers; admins inspect and replay them through
+    `GET/POST /api/admin/dlt/...`.
+
+    **Evolution.** Additive changes only within an `eventVersion`; consumers ignore unknown fields. A breaking change
+    publishes `eventVersion: 2` alongside version 1 until every consumer has moved.
+  license:
+    name: MIT
+  tags:
+    - name: saga
+      description: Orchestrated payment saga (payment-service is the orchestrator)
+    - name: commands
+      description: Requests addressed to exactly one service
+    - name: events
+      description: Facts published by the owning service
+defaultContentType: application/json
+
+servers:
+  compose:
+    host: kafka:9092
+    protocol: kafka
+    description: Docker Compose network (services)
+  compose-host:
+    host: localhost:9094
+    protocol: kafka
+    description: Docker Compose, from the host machine
+  kind:
+    host: payguard-kafka-kafka-bootstrap.payguard.svc:9092
+    protocol: kafka
+    description: Strimzi-managed Kafka in the kind cluster (deploy/helm/payguard)
+
+channels:
+  # ------------------------------------------------------------------------------------------- account
+  accountCommands:
+    address: payguard.account.commands
+    title: Account commands
+    summary: payment-service -> account-service. Key = payer accountId (serialises work per account).
+    messages:
+      ReserveFunds:
+        $ref: '#/components/messages/ReserveFunds'
+      ReleaseFunds:
+        $ref: '#/components/messages/ReleaseFunds'
+      SettleFunds:
+        $ref: '#/components/messages/SettleFunds'
+    tags:
+      - name: commands
+    bindings:
+      kafka:
+        topic: payguard.account.commands
+        partitions: 6
+        replicas: 1
+        topicConfiguration:
+          cleanup.policy: ["delete"]
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+  accountEvents:
+    address: payguard.account.events
+    title: Account events
+    summary: account-service -> payment-service. Key = paymentId.
+    messages:
+      FundsReserved:
+        $ref: '#/components/messages/FundsReserved'
+      FundsRejected:
+        $ref: '#/components/messages/FundsRejected'
+      FundsReleased:
+        $ref: '#/components/messages/FundsReleased'
+      FundsSettled:
+        $ref: '#/components/messages/FundsSettled'
+      FundsSettlementFailed:
+        $ref: '#/components/messages/FundsSettlementFailed'
+    tags:
+      - name: events
+    bindings:
+      kafka:
+        topic: payguard.account.events
+        partitions: 6
+        replicas: 1
+        topicConfiguration:
+          cleanup.policy: ["delete"]
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+
+  # ------------------------------------------------------------------------------------------- risk
+  riskCommands:
+    address: payguard.risk.commands
+    title: Risk commands
+    summary: payment-service -> fraud-service. Key = payer accountId (velocity features stay consistent per account).
+    messages:
+      ScoreRisk:
+        $ref: '#/components/messages/ScoreRisk'
+    tags:
+      - name: commands
+    bindings:
+      kafka:
+        topic: payguard.risk.commands
+        partitions: 6
+        replicas: 1
+        topicConfiguration:
+          cleanup.policy: ["delete"]
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+  riskEvents:
+    address: payguard.risk.events
+    title: Risk events
+    summary: fraud-service -> payment-service. Key = paymentId. Late results (after the 5 s risk timeout) are ignored.
+    messages:
+      RiskScored:
+        $ref: '#/components/messages/RiskScored'
+    tags:
+      - name: events
+    bindings:
+      kafka:
+        topic: payguard.risk.events
+        partitions: 6
+        replicas: 1
+        topicConfiguration:
+          cleanup.policy: ["delete"]
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+
+  # ------------------------------------------------------------------------------------------- case
+  caseCommands:
+    address: payguard.case.commands
+    title: Case commands
+    summary: payment-service -> case-service. Key = paymentId.
+    messages:
+      OpenCase:
+        $ref: '#/components/messages/OpenCase'
+    tags:
+      - name: commands
+    bindings:
+      kafka:
+        topic: payguard.case.commands
+        partitions: 6
+        replicas: 1
+        topicConfiguration:
+          cleanup.policy: ["delete"]
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+  caseEvents:
+    address: payguard.case.events
+    title: Case events
+    summary: case-service -> payment-service, notification-service, fraud-service (labels for retraining). Key = paymentId.
+    messages:
+      CaseOpened:
+        $ref: '#/components/messages/CaseOpened'
+      CaseResolved:
+        $ref: '#/components/messages/CaseResolved'
+    tags:
+      - name: events
+    bindings:
+      kafka:
+        topic: payguard.case.events
+        partitions: 6
+        replicas: 1
+        topicConfiguration:
+          cleanup.policy: ["delete"]
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+
+  # ------------------------------------------------------------------------------------------- payment
+  paymentEvents:
+    address: payguard.payment.events
+    title: Payment events
+    summary: payment-service -> notification-service (live UI), fraud-service (customer profiles). Key = paymentId.
+    messages:
+      PaymentStatusChanged:
+        $ref: '#/components/messages/PaymentStatusChanged'
+    tags:
+      - name: events
+    bindings:
+      kafka:
+        topic: payguard.payment.events
+        partitions: 6
+        replicas: 1
+        topicConfiguration:
+          cleanup.policy: ["delete"]
+          retention.ms: 604800000
+        bindingVersion: 0.5.0
+
+  # ------------------------------------------------------------------------------------------- dead letters
+  # Same record (key, value, headers) as the original topic plus Spring Kafka's kafka_dlt-* headers.
+  accountCommandsDlt:
+    address: payguard.account.commands.DLT
+    title: Account commands (dead letters)
+    messages:
+      DeadLetter:
+        $ref: '#/components/messages/DeadLetter'
+    bindings:
+      kafka:
+        topic: payguard.account.commands.DLT
+        partitions: 6
+        replicas: 1
+        bindingVersion: 0.5.0
+  accountEventsDlt:
+    address: payguard.account.events.DLT
+    title: Account events (dead letters)
+    messages:
+      DeadLetter:
+        $ref: '#/components/messages/DeadLetter'
+    bindings:
+      kafka:
+        topic: payguard.account.events.DLT
+        partitions: 6
+        replicas: 1
+        bindingVersion: 0.5.0
+  riskCommandsDlt:
+    address: payguard.risk.commands.DLT
+    title: Risk commands (dead letters)
+    messages:
+      DeadLetter:
+        $ref: '#/components/messages/DeadLetter'
+    bindings:
+      kafka:
+        topic: payguard.risk.commands.DLT
+        partitions: 6
+        replicas: 1
+        bindingVersion: 0.5.0
+  riskEventsDlt:
+    address: payguard.risk.events.DLT
+    title: Risk events (dead letters)
+    messages:
+      DeadLetter:
+        $ref: '#/components/messages/DeadLetter'
+    bindings:
+      kafka:
+        topic: payguard.risk.events.DLT
+        partitions: 6
+        replicas: 1
+        bindingVersion: 0.5.0
+  caseCommandsDlt:
+    address: payguard.case.commands.DLT
+    title: Case commands (dead letters)
+    messages:
+      DeadLetter:
+        $ref: '#/components/messages/DeadLetter'
+    bindings:
+      kafka:
+        topic: payguard.case.commands.DLT
+        partitions: 6
+        replicas: 1
+        bindingVersion: 0.5.0
+  caseEventsDlt:
+    address: payguard.case.events.DLT
+    title: Case events (dead letters)
+    messages:
+      DeadLetter:
+        $ref: '#/components/messages/DeadLetter'
+    bindings:
+      kafka:
+        topic: payguard.case.events.DLT
+        partitions: 6
+        replicas: 1
+        bindingVersion: 0.5.0
+  paymentEventsDlt:
+    address: payguard.payment.events.DLT
+    title: Payment events (dead letters)
+    messages:
+      DeadLetter:
+        $ref: '#/components/messages/DeadLetter'
+    bindings:
+      kafka:
+        topic: payguard.payment.events.DLT
+        partitions: 6
+        replicas: 1
+        bindingVersion: 0.5.0
+
+operations:
+  # ------------------------------------------------------------------------------------------- payment-service
+  payment-service.sendAccountCommands:
+    action: send
+    title: Saga asks the ledger to reserve, release or settle funds
+    channel:
+      $ref: '#/channels/accountCommands'
+    messages:
+      - $ref: '#/channels/accountCommands/messages/ReserveFunds'
+      - $ref: '#/channels/accountCommands/messages/ReleaseFunds'
+      - $ref: '#/channels/accountCommands/messages/SettleFunds'
+    tags:
+      - name: saga
+  payment-service.sendScoreRisk:
+    action: send
+    title: Saga asks for a fraud decision once funds are reserved
+    channel:
+      $ref: '#/channels/riskCommands'
+    messages:
+      - $ref: '#/channels/riskCommands/messages/ScoreRisk'
+    tags:
+      - name: saga
+  payment-service.sendOpenCase:
+    action: send
+    title: Saga opens an analyst case (REVIEW decision or fraud-service timeout)
+    channel:
+      $ref: '#/channels/caseCommands'
+    messages:
+      - $ref: '#/channels/caseCommands/messages/OpenCase'
+  payment-service.sendPaymentStatusChanged:
+    action: send
+    title: Every saga state change, for the live UI and customer profiles
+    channel:
+      $ref: '#/channels/paymentEvents'
+    messages:
+      - $ref: '#/channels/paymentEvents/messages/PaymentStatusChanged'
+  payment-service.receiveAccountEvents:
+    action: receive
+    title: Saga advances on ledger results
+    channel:
+      $ref: '#/channels/accountEvents'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          enum: ["payment-service"]
+        bindingVersion: 0.5.0
+  payment-service.receiveRiskEvents:
+    action: receive
+    title: Saga advances on fraud decisions (APPROVE, REVIEW, DECLINE)
+    channel:
+      $ref: '#/channels/riskEvents'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          enum: ["payment-service"]
+        bindingVersion: 0.5.0
+  payment-service.receiveCaseEvents:
+    action: receive
+    title: Saga resumes reviewed payments when an analyst decides
+    channel:
+      $ref: '#/channels/caseEvents'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          enum: ["payment-service"]
+        bindingVersion: 0.5.0
+
+  # ------------------------------------------------------------------------------------------- account-service
+  account-service.receiveAccountCommands:
+    action: receive
+    title: Ledger executes holds, releases and settlements (idempotent per eventId)
+    channel:
+      $ref: '#/channels/accountCommands'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          enum: ["account-service"]
+        bindingVersion: 0.5.0
+  account-service.sendAccountEvents:
+    action: send
+    title: Ledger reports the outcome of each command
+    channel:
+      $ref: '#/channels/accountEvents'
+    messages:
+      - $ref: '#/channels/accountEvents/messages/FundsReserved'
+      - $ref: '#/channels/accountEvents/messages/FundsRejected'
+      - $ref: '#/channels/accountEvents/messages/FundsReleased'
+      - $ref: '#/channels/accountEvents/messages/FundsSettled'
+      - $ref: '#/channels/accountEvents/messages/FundsSettlementFailed'
+
+  # ------------------------------------------------------------------------------------------- fraud-service
+  fraud-service.receiveScoreRisk:
+    action: receive
+    title: Real-time scoring (rules + XGBoost + IsolationForest), scaled by KEDA on this group's lag
+    channel:
+      $ref: '#/channels/riskCommands'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          enum: ["fraud-service"]
+        bindingVersion: 0.5.0
+  fraud-service.sendRiskScored:
+    action: send
+    title: Explainable decision with SHAP reasons
+    channel:
+      $ref: '#/channels/riskEvents'
+    messages:
+      - $ref: '#/channels/riskEvents/messages/RiskScored'
+  fraud-service.receiveFeedback:
+    action: receive
+    title: Customer profiles (payment events) and fraud labels (case resolutions)
+    channel:
+      $ref: '#/channels/paymentEvents'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          enum: ["fraud-service-feedback"]
+        bindingVersion: 0.5.0
+  fraud-service.receiveCaseLabels:
+    action: receive
+    title: Confirmed-fraud labels for retraining
+    channel:
+      $ref: '#/channels/caseEvents'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          enum: ["fraud-service-feedback"]
+        bindingVersion: 0.5.0
+
+  # ------------------------------------------------------------------------------------------- case-service
+  case-service.receiveOpenCase:
+    action: receive
+    title: Creates a prioritised case with an SLA
+    channel:
+      $ref: '#/channels/caseCommands'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          enum: ["case-service"]
+        bindingVersion: 0.5.0
+  case-service.sendCaseEvents:
+    action: send
+    title: Case lifecycle (opened, resolved by an analyst)
+    channel:
+      $ref: '#/channels/caseEvents'
+    messages:
+      - $ref: '#/channels/caseEvents/messages/CaseOpened'
+      - $ref: '#/channels/caseEvents/messages/CaseResolved'
+
+  # ------------------------------------------------------------------------------------------- notification-service
+  notification-service.receivePaymentEvents:
+    action: receive
+    title: Pushes payment updates to browsers over STOMP (/topic/payments, /user/queue/payments)
+    description: Broadcast semantics, one consumer group per instance (notification-service-<instance-id>), so every instance sees every event.
+    channel:
+      $ref: '#/channels/paymentEvents'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          pattern: "^notification-service-.+$"
+        bindingVersion: 0.5.0
+  notification-service.receiveCaseEvents:
+    action: receive
+    title: Pushes case updates to analysts (/topic/cases)
+    channel:
+      $ref: '#/channels/caseEvents'
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          pattern: "^notification-service-.+$"
+        bindingVersion: 0.5.0
+
+components:
+  schemas:
+    EventHeaders:
+      type: object
+      properties:
+        eventType:
+          type: string
+          description: Same value as the envelope's eventType (lets consumers route without parsing the value)
+        traceparent:
+          type: string
+          description: W3C Trace Context, added automatically by the instrumented producer
+    DeadLetterHeaders:
+      type: object
+      description: Headers added by Spring Kafka's DeadLetterPublishingRecoverer (original headers are kept)
+      properties:
+        eventType:
+          type: string
+        kafka_dlt-original-topic:
+          type: string
+        kafka_dlt-original-partition:
+          type: string
+          description: 4-byte big-endian integer
+        kafka_dlt-original-offset:
+          type: string
+          description: 8-byte big-endian long
+        kafka_dlt-original-timestamp:
+          type: string
+        kafka_dlt-exception-fqcn:
+          type: string
+        kafka_dlt-exception-message:
+          type: string
+        kafka_dlt-exception-stacktrace:
+          type: string
+    PayerAccountKey:
+      type: string
+      format: uuid
+      description: Payer accountId (serialises all commands for one account on one partition)
+    PaymentKey:
+      type: string
+      format: uuid
+      description: paymentId (keeps every event of one payment in order)
+
+  messageTraits:
+    commandKeyedByAccount:
+      headers:
+        $ref: '#/components/schemas/EventHeaders'
+      bindings:
+        kafka:
+          key:
+            $ref: '#/components/schemas/PayerAccountKey'
+          bindingVersion: 0.5.0
+    keyedByPayment:
+      headers:
+        $ref: '#/components/schemas/EventHeaders'
+      bindings:
+        kafka:
+          key:
+            $ref: '#/components/schemas/PaymentKey'
+          bindingVersion: 0.5.0
+
+  messages:
+    # Each payload = the envelope with eventType fixed and payload set to the type's JSON Schema.
+    ReserveFunds:
+      name: ReserveFunds
+      title: Reserve funds (place a hold)
+      payload:
+        allOf:
+          - $ref: './events/envelope.schema.json'
+          - type: object
+            properties:
+              eventType:
+                const: ReserveFunds
+              payload:
+                $ref: './events/reserve-funds.schema.json'
+      traits:
+        - $ref: '#/components/messageTraits/commandKeyedByAccount'
+      examples:
+        - name: hold for a grocery payment
+          headers:
+            eventType: ReserveFunds
+          payload:
+            eventId: 0193f2a1-7c3e-7b10-9a2b-1c2d3e4f5a6b
+            eventType: ReserveFunds
+            eventVersion: 1
+            occurredAt: "2026-12-09T10:15:30.123Z"
+            source: payment-service
+            correlationId: 0193f2a1-7a00-7c44-8d1e-2a3b4c5d6e7f
+            causationId: null
+            aggregateId: 0193f2a1-7a00-7c44-8d1e-2a3b4c5d6e7f
+            payload:
+              paymentId: 0193f2a1-7a00-7c44-8d1e-2a3b4c5d6e7f
+              accountId: a1000000-0000-4000-8000-000000000001
+              amountMinor: 125050
+              currency: INR
+    ReleaseFunds:
+      name: ReleaseFunds
+      title: Release a hold (decline, timeout or compensation)
+      payload:
+        allOf:
+          - $ref: './events/envelope.schema.json'
+          - type: object
+            properties:
+              eventType:
+                const: ReleaseFunds
+              payload:
+                $ref: './events/release-funds.schema.json'
+      traits:
+        - $ref: '#/components/messageTraits/commandKeyedByAccount'
+    SettleFunds:
+      name: SettleFunds
+      title: "Settle a held payment (balanced journal: debit payer, credit payee)"
+      payload:
+        allOf:
+          - $ref: './events/envelope.schema.json'
+          - type: object
+            properties:
+              eventType:
+                const: SettleFunds
+              payload:
+                $ref: './events/settle-funds.schema.json'
+      traits:
+        - $ref: '#/components/messageTraits/commandKeyedByAccount'
+    FundsReserved:
+      name: FundsReserved
+      title: Hold placed
+      payload:
+        allOf:
+          - $ref: './events/envelope.schema.json'
+          - type: object
+            properties:
+              eventType:
+                const: FundsReserved
+              payload:
+                $ref: './events/funds-reserved.schema.json'
+      traits:
+        - $ref: '#/components/messageTraits/keyedByPayment'
+    FundsRejected:
+      name: FundsRejected
+      title: Hold refused (insufficient funds, account not found or not active, currency mismatch)
+      payload:
+        allOf:
+          - $ref: './events/envelope.schema.json'
+          - type: object
+            properties:
+              eventType:
+                const: FundsRejected
+              payload:
+                $ref: './events/funds-rejected.schema.json'
+      traits:
+        - $ref: '#/components/messageTraits/keyedByPayment'
+    FundsReleased:
+      name: FundsReleased
+      title: Hold released
+      payload:
+        allOf:
+          - $ref: './events/envelope.schema.json'
+          - type: object
+            properties:
+              eventType:
+                const: FundsReleased
+              payload:
+                $ref: './events/funds-released.schema.json'
+      traits:
+        - $ref: '#/components/messageTraits/keyedByPayment'
+    FundsSettled:
+      name: FundsSettled
+      title: Payment settled in the ledger
+      payload:
+        allOf:
+          - $ref: './events/envelope.schema.json'
+          - type: object
+            properties:
+              eventType:
+                const: FundsSettled
+              payload:
+                $ref: './events/funds-settled.schema.json'
+      traits:
+        - $ref: '#/components/messageTraits/keyedByPayment'
+    FundsSettlementFailed:
+      name: FundsSettlementFailed
+      title: Settlement failed
+      payload:
+        allOf:
+          - $ref: './events/envelope.schema.json'
+          - type: object
+            properties:
+              eventType:
+                const: FundsSettlementFailed
+              payload:
+                $ref: './events/funds-settlement-failed.schema.json'
+      traits:
+        - $ref: '#/components/messageTraits/keyedByPayment'
+    ScoreRisk:
+      name: ScoreRisk
+      title: Score a payment for fraud
+      payload:
+        allOf:
+          - $ref: './events/envelope.schema.json'
+          - type: object
+            properties:
+              eventType:
+                const: ScoreRisk
+              payload:
+                $ref: './events/score-risk.schema.json'
+      traits:
+        - $ref: '#/components/messageTraits/commandKeyedByAccount'
+    RiskScored:
+      name: RiskScored
+      title: Fraud decision with score, reasons, triggered rules and features
+      payload:
+        allOf:
+          - $ref: './events/envelope.schema.json'
+          - type: object
+            properties:
+              eventType:
+                const: RiskScored
+              payload:
+                $ref: './events/risk-scored.schema.json'
+      traits:
+        - $ref: '#/components/messageTraits/keyedByPayment'
+      examples:
+        - name: review because of a velocity burst
+          headers:
+            eventType: RiskScored
+          payload:
+            eventId: 0193f2a1-7d00-7aaa-8bbb-0c1d2e3f4a5b
+            eventType: RiskScored
+            eventVersion: 1
+            occurredAt: "2026-12-09T10:15:30.180Z"
+            source: fraud-service
+            correlationId: 0193f2a1-7a00-7c44-8d1e-2a3b4c5d6e7f
+            causationId: 0193f2a1-7c3e-7b10-9a2b-1c2d3e4f5a6b
+            aggregateId: 0193f2a1-7a00-7c44-8d1e-2a3b4c5d6e7f
+            payload:
+              paymentId: 0193f2a1-7a00-7c44-8d1e-2a3b4c5d6e7f
+              score: 0.41
+              decision: REVIEW
+              reasons:
+                - code: velocity_1m
+                  description: 6 payments in the last minute
+                  contribution: 0.42
+              rulesTriggered: ["VELOCITY_BURST"]
+              modelVersion: xgb-2026.12.09-1
+              latencyMs: 7.4
+              features:
+                velocity_1m: 6
+                amount_to_avg_ratio: 1.1
+    OpenCase:
+      name: OpenCase
+      title: Open an analyst case
+      payload:
+        allOf:
+          - $ref: './events/envelope.schema.json'
+          - type: object
+            properties:
+              eventType:
+                const: OpenCase
+              payload:
+                $ref: './events/open-case.schema.json'
+      traits:
+        - $ref: '#/components/messageTraits/keyedByPayment'
+    CaseOpened:
+      name: CaseOpened
+      title: Case created with priority and SLA
+      payload:
+        allOf:
+          - $ref: './events/envelope.schema.json'
+          - type: object
+            properties:
+              eventType:
+                const: CaseOpened
+              payload:
+                $ref: './events/case-opened.schema.json'
+      traits:
+        - $ref: '#/components/messageTraits/keyedByPayment'
+    CaseResolved:
+      name: CaseResolved
+      title: Analyst approved or declined (with fraud label)
+      payload:
+        allOf:
+          - $ref: './events/envelope.schema.json'
+          - type: object
+            properties:
+              eventType:
+                const: CaseResolved
+              payload:
+                $ref: './events/case-resolved.schema.json'
+      traits:
+        - $ref: '#/components/messageTraits/keyedByPayment'
+    PaymentStatusChanged:
+      name: PaymentStatusChanged
+      title: Payment moved to a new saga state
+      payload:
+        allOf:
+          - $ref: './events/envelope.schema.json'
+          - type: object
+            properties:
+              eventType:
+                const: PaymentStatusChanged
+              payload:
+                $ref: './events/payment-status-changed.schema.json'
+      traits:
+        - $ref: '#/components/messageTraits/keyedByPayment'
+    DeadLetter:
+      name: DeadLetter
+      title: Record that failed processing after 3 retries
+      summary: Original key and value (any PayGuard envelope) plus Spring Kafka exception headers; replayable to the original topic.
+      headers:
+        $ref: '#/components/schemas/DeadLetterHeaders'
+      payload:
+        $ref: './events/envelope.schema.json'

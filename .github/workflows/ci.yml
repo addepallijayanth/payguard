@@ -1,0 +1,284 @@
+# =====================================================================================================
+# CI: build and test every part of PayGuard on each push to main and on pull requests.
+# Free on public repositories (GitHub-hosted runners). Jobs skip themselves on PRs that do not touch their area.
+# Action versions were checked in December 2026; Dependabot (github-actions) keeps them current.
+# =====================================================================================================
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  JAVA_VERSION: "25"
+  NODE_VERSION: "24"
+  PYTHON_VERSION: "3.13"
+  KUBECONFORM_VERSION: "v0.8.0"
+  # Matches the kind node image in deploy/kind/kind-config.yaml.
+  KUBERNETES_VERSION: "1.36.0"
+
+jobs:
+  changes:
+    name: Detect changed areas
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      java: ${{ steps.filter.outputs.java }}
+      python: ${{ steps.filter.outputs.python }}
+      web: ${{ steps.filter.outputs.web }}
+      deploy: ${{ steps.filter.outputs.deploy }}
+      terraform: ${{ steps.filter.outputs.terraform }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            java:
+              - 'pom.xml'
+              - 'libs/**'
+              - 'services/account-service/**'
+              - 'services/payment-service/**'
+              - 'services/case-service/**'
+              - 'services/notification-service/**'
+              - 'services/api-gateway/**'
+              - 'services/ai-copilot-service/**'
+              - 'contracts/**'
+            python:
+              - 'services/fraud-service/**'
+              - 'tools/simulator/**'
+              - 'contracts/**'
+            web:
+              - 'web/**'
+            deploy:
+              - 'deploy/**'
+              - 'infra/**'
+              - 'compose.yaml'
+              - 'chaos/**'
+              - 'perf/**'
+              - 'postman/**'
+              - '.github/**'
+            terraform:
+              - 'deploy/azure/terraform/**'
+
+  java:
+    name: Java (mvn verify, Testcontainers)
+    needs: changes
+    if: needs.changes.outputs.java == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+      # Maven is preinstalled on GitHub's Ubuntu runners; Docker is available for Testcontainers.
+      # --fail-at-end keeps building the other services when one fails, so a single run reports every broken module.
+      - name: Build, unit and integration tests
+        run: mvn -B -ntp --fail-at-end verify
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: java-test-reports
+          path: |
+            **/target/surefire-reports/
+            **/target/failsafe-reports/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  python:
+    name: Python (${{ matrix.project }})
+    needs: changes
+    if: needs.changes.outputs.python == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [services/fraud-service, tools/simulator]
+    defaults:
+      run:
+        working-directory: ${{ matrix.project }}
+    steps:
+      - uses: actions/checkout@v7
+      # setup-uv no longer publishes floating major tags (since v8), so pin the full release.
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: |
+            ${{ matrix.project }}/pyproject.toml
+            ${{ matrix.project }}/uv.lock
+      # No uv.lock is committed yet, so no --frozen/--locked: uv resolves from pyproject.toml.
+      - name: Install dependencies
+        id: install
+        run: uv sync
+      - name: Lint (ruff)
+        run: |
+          if uv run --no-sync ruff --version >/dev/null 2>&1; then
+            uv run --no-sync ruff check .
+          else
+            uvx ruff check .
+          fi
+      # Runs even when lint fails (the job still fails), so one run shows lint and test problems together.
+      - name: Tests (pytest)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: uv run pytest
+
+  web:
+    name: Web (lint, unit tests, build)
+    needs: changes
+    if: needs.changes.outputs.web == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      # setup-node fails when cache: npm is set but no lockfile exists, so only cache once package-lock.json is committed.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: ${{ hashFiles('web/package-lock.json') != '' && 'npm' || '' }}
+          cache-dependency-path: web/package-lock.json
+      - name: Install dependencies
+        id: install
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install --no-audit --no-fund; fi
+      - name: Lint
+        run: npm run lint
+      # Tests and build run even when lint fails (the job still fails), so one run reports every problem.
+      - name: Unit tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test -- --run
+      - name: Production build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run build
+
+  helm:
+    name: Helm lint + kubeconform
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+        with:
+          version: v4.3.2
+      - name: Install kubeconform
+        run: |
+          curl -sSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
+            | tar xz -C "$RUNNER_TEMP" kubeconform
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Lint the chart (kind and AKS values)
+        run: |
+          helm lint deploy/helm/payguard -f deploy/helm/payguard/values-kind.yaml
+          helm lint deploy/helm/payguard -f deploy/helm/payguard/values-kind.yaml \
+            --set monitoring.enabled=true --set ai.enabled=true
+          helm lint deploy/helm/payguard -f deploy/helm/payguard/values-aks.yaml
+      - name: Render manifests (all optional components on)
+        run: |
+          mkdir -p rendered
+          helm template payguard deploy/helm/payguard -n payguard -f deploy/helm/payguard/values-kind.yaml \
+            --set monitoring.enabled=true --set ai.enabled=true > rendered/kind-full.yaml
+          helm template payguard deploy/helm/payguard -n payguard -f deploy/helm/payguard/values-kind.yaml \
+            --set apps.enabled=false > rendered/kind-infra-only.yaml
+          helm template payguard deploy/helm/payguard -n payguard -f deploy/helm/payguard/values-aks.yaml > rendered/aks.yaml
+      - name: Validate built-in Kubernetes resources (strict)
+        run: |
+          kubeconform -strict -summary -output pretty \
+            -kubernetes-version "${KUBERNETES_VERSION}" \
+            -skip Kafka,KafkaNodePool,KafkaTopic,Cluster,Database,ScaledObject,ServiceMonitor,PodMonitor,Gateway,HTTPRoute \
+            rendered/
+      - name: Validate custom resources (datreeio CRD catalog, non-strict because it can lag operator releases)
+        run: |
+          kubeconform -summary -output pretty \
+            -kubernetes-version "${KUBERNETES_VERSION}" \
+            -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            -ignore-missing-schemas \
+            rendered/ deploy/argocd/application.yaml
+      - name: Upload rendered manifests
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: rendered-manifests
+          path: rendered/
+          retention-days: 7
+
+  terraform:
+    name: Terraform fmt + validate (Azure, never applied)
+    needs: changes
+    if: needs.changes.outputs.terraform == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: deploy/azure/terraform
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.17.3"
+          terraform_wrapper: false
+      - name: terraform fmt
+        run: terraform fmt -check -recursive -diff
+      - name: terraform init (no backend, no credentials)
+        run: terraform init -backend=false -input=false
+      - name: terraform validate
+        run: terraform validate -no-color
+
+  compose:
+    name: Docker Compose config
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate compose.yaml with every profile
+        run: docker compose --profile ai --profile sim --profile ml --profile cdc config -q
+
+  repo-lint:
+    name: Scripts, JSON, alert rules, k6
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true' || github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: ShellCheck (bootstrap, teardown, chaos)
+        # -x follows `source chaos/lib.sh` so variables defined there are known.
+        run: shellcheck -x --severity=warning deploy/k8s/*.sh chaos/*.sh
+      - name: JSON parses (Postman, Grafana dashboards)
+        run: |
+          for f in postman/*.json postman/environments/*.json infra/grafana/dashboards/*.json; do
+            jq empty "$f" && echo "ok  $f"
+          done
+      - name: Prometheus alert rules (promtool)
+        run: |
+          docker run --rm -v "$PWD/infra/prometheus:/p:ro" --entrypoint promtool prom/prometheus:v3.5.0 \
+            check rules /p/alerts.yml
+      - uses: grafana/setup-k6-action@v1
+        with:
+          k6-version: "2.4.0"
+      - name: k6 scripts parse (k6 inspect)
+        run: |
+          k6 inspect perf/k6/smoke.js > /dev/null
+          k6 inspect perf/k6/payment-load.js > /dev/null

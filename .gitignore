@@ -1,0 +1,47 @@
+# Build output
+target/
+build/
+dist/
+out/
+*.class
+
+# IDE
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
+
+# Node
+node_modules/
+web/playwright-report/
+web/test-results/
+web/coverage/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+services/fraud-service/data/
+services/fraud-service/reports/
+services/fraud-service/models/
+services/fraud-service/mlruns/
+tools/simulator/results/
+
+# Local secrets and environment
+.env
+*.env.local
+.claude/settings.local.json
+
+# Terraform
+deploy/azure/terraform/.terraform/
+deploy/azure/terraform/*.tfstate*
+deploy/azure/terraform/.terraform.lock.hcl
+
+# Test and perf artefacts
+perf/results/*.json
+!perf/results/.gitkeep

@@ -1,0 +1,193 @@
+spring:
+  application:
+    name: api-gateway
+  data:
+    redis:
+      host: localhost
+      port: 6379
+  cloud:
+    gateway:
+      server:
+        webflux:
+          # Trust X-Forwarded-* only from private networks (nginx in the web container, the k8s ingress).
+          trusted-proxies: "(10|127|172|192)\\..*"
+          routes:
+            # ------------------------------------------------------------------ REST APIs
+            - id: payment-service
+              uri: ${payguard.routes.payment-uri}
+              predicates:
+                - Path=/api/payments,/api/payments/**,/api/admin/**
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: payment-service
+                    fallbackUri: forward:/fallback/payment-service
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: ${payguard.ratelimit.replenish-rate}
+                    redis-rate-limiter.burstCapacity: ${payguard.ratelimit.burst-capacity}
+                    redis-rate-limiter.requestedTokens: 1
+                    key-resolver: "#{@principalOrIpKeyResolver}"
+            - id: account-service
+              uri: ${payguard.routes.account-uri}
+              predicates:
+                - Path=/api/accounts,/api/accounts/**,/api/ledger/**,/api/cards,/api/cards/**
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: account-service
+                    fallbackUri: forward:/fallback/account-service
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: ${payguard.ratelimit.replenish-rate}
+                    redis-rate-limiter.burstCapacity: ${payguard.ratelimit.burst-capacity}
+                    redis-rate-limiter.requestedTokens: 1
+                    key-resolver: "#{@principalOrIpKeyResolver}"
+            - id: case-service
+              uri: ${payguard.routes.case-uri}
+              predicates:
+                - Path=/api/cases,/api/cases/**,/api/audit,/api/audit/**
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: case-service
+                    fallbackUri: forward:/fallback/case-service
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: ${payguard.ratelimit.replenish-rate}
+                    redis-rate-limiter.burstCapacity: ${payguard.ratelimit.burst-capacity}
+                    redis-rate-limiter.requestedTokens: 1
+                    key-resolver: "#{@principalOrIpKeyResolver}"
+            - id: fraud-service
+              uri: ${payguard.routes.fraud-uri}
+              predicates:
+                - Path=/api/fraud/**
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: fraud-service
+                    fallbackUri: forward:/fallback/fraud-service
+            # LLM calls are slow and stream tokens (SSE): dedicated breaker with a 3-minute limit (GatewayResilienceConfig).
+            - id: ai-copilot-service
+              uri: ${payguard.routes.copilot-uri}
+              predicates:
+                - Path=/api/copilot/**
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: ai-copilot-service
+                    fallbackUri: forward:/fallback/ai-copilot-service
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 5
+                    redis-rate-limiter.burstCapacity: 10
+                    redis-rate-limiter.requestedTokens: 1
+                    key-resolver: "#{@principalOrIpKeyResolver}"
+            # ------------------------------------------------------------------ WebSocket (STOMP)
+            - id: notification-websocket
+              uri: ${payguard.routes.notification-uri}
+              predicates:
+                - Path=/ws,/ws/**
+            # ------------------------------------------------------------------ OpenAPI documents for Swagger UI
+            - id: openapi-payment
+              uri: ${payguard.routes.payment-uri}
+              predicates:
+                - Path=/openapi/payment-service
+              filters:
+                - SetPath=/v3/api-docs
+            - id: openapi-account
+              uri: ${payguard.routes.account-uri}
+              predicates:
+                - Path=/openapi/account-service
+              filters:
+                - SetPath=/v3/api-docs
+            - id: openapi-case
+              uri: ${payguard.routes.case-uri}
+              predicates:
+                - Path=/openapi/case-service
+              filters:
+                - SetPath=/v3/api-docs
+            - id: openapi-copilot
+              uri: ${payguard.routes.copilot-uri}
+              predicates:
+                - Path=/openapi/ai-copilot-service
+              filters:
+                - SetPath=/v3/api-docs
+            - id: openapi-fraud
+              uri: ${payguard.routes.fraud-uri}
+              predicates:
+                - Path=/openapi/fraud-service
+              filters:
+                - SetPath=/openapi.json
+
+server:
+  port: 8080
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics,gateway,circuitbreakers
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4318/v1/traces
+  otlp:
+    metrics:
+      export:
+        enabled: false
+
+payguard:
+  routes:
+    payment-uri: http://localhost:8081
+    account-uri: http://localhost:8082
+    case-uri: http://localhost:8083
+    notification-uri: ws://localhost:8084
+    copilot-uri: http://localhost:8085
+    fraud-uri: http://localhost:8000
+  ratelimit:
+    replenish-rate: 50
+    burst-capacity: 100
+  security:
+    jwk-set-uri: http://localhost:8180/realms/payguard/protocol/openid-connect/certs
+    issuer: http://localhost:8180/realms/payguard
+    audience: payguard-api
+    allowed-origins:
+      - http://localhost:3000
+      - http://localhost:5173
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    urls:
+      - name: payment-service
+        url: /openapi/payment-service
+      - name: account-service
+        url: /openapi/account-service
+      - name: case-service
+        url: /openapi/case-service
+      - name: fraud-service
+        url: /openapi/fraud-service
+      - name: ai-copilot-service
+        url: /openapi/ai-copilot-service
+    urls-primary-name: payment-service
+    oauth:
+      client-id: payguard-web
+      use-pkce-with-authorization-code-grant: true
+      scopes: openid

@@ -1,0 +1,32 @@
+# =====================================================================================================
+# kind cluster for PayGuard (local, free). Created by deploy/k8s/bootstrap.sh:
+#   kind create cluster --config deploy/kind/kind-config.yaml
+#
+# One node keeps it laptop-friendly (every pod shares the Docker Desktop VM's memory; give Docker 8 GB+,
+# 12 GB with --with-monitoring, 16 GB with --with-ai). The node is labelled ingress-ready=true and maps host
+# ports 80/443 into the node: Traefik (the Gateway API controller) binds them as hostPorts on this node, so
+#   http://localhost/ (app)   http://localhost/auth (Keycloak)   http://localhost/grafana/ (with monitoring)
+# reach the cluster directly. http://localhost matters: browsers only allow the PKCE login (Web Crypto) on
+# https:// or localhost. Ports bind to 127.0.0.1 only, so the cluster is not exposed to your network.
+# Ports 80 and 443 must be free on the host (see deploy/k8s/README.md).
+#
+# kindest/node v1.36.4 is one of the images published with kind v0.33.0 (pinned by digest for
+# reproducibility); any kind >= v0.30 can run it. kindnet enforces NetworkPolicy (kind >= v0.24).
+# =====================================================================================================
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: payguard
+nodes:
+  - role: control-plane
+    image: kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed
+    labels:
+      ingress-ready: "true"
+    extraPortMappings:
+      - containerPort: 80
+        hostPort: 80
+        listenAddress: "127.0.0.1"
+        protocol: TCP
+      - containerPort: 443
+        hostPort: 443
+        listenAddress: "127.0.0.1"
+        protocol: TCP

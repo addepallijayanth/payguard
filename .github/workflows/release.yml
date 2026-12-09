@@ -1,0 +1,273 @@
+# =====================================================================================================
+# Release: on a v* tag, build every image for linux/amd64 and linux/arm64 (arm64 is what Oracle Cloud's
+# Always Free Ampere VMs run), push to GHCR, attach SBOM + SLSA provenance, sign keylessly with cosign and
+# create the GitHub release.
+#
+#   git tag v1.0.0 && git push origin v1.0.0
+#
+# Images: ghcr.io/<owner>/payguard-<service>:<version>   (owner lower-cased, as OCI references require)
+# Each architecture builds natively on its own runner (ubuntu-24.04 / ubuntu-24.04-arm, both free for public
+# repositories), pushes by digest, and a publish job merges the digests into one multi-arch manifest list.
+# Private repository? arm64 runners are not free there: build both platforms on ubuntu-24.04 with
+# docker/setup-qemu-action instead.
+#
+# Verify a published image:
+#   cosign verify ghcr.io/<owner>/payguard-payment-service:1.0.0 \
+#     --certificate-identity-regexp '^https://github.com/<owner>/<repo>/.github/workflows/release.yml@refs/tags/v' \
+#     --certificate-oidc-issuer https://token.actions.githubusercontent.com
+#   gh attestation verify oci://ghcr.io/<owner>/payguard-payment-service:1.0.0 --owner <owner>
+# =====================================================================================================
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  TRIVY_VERSION: v0.77.0
+
+jobs:
+  build:
+    name: Build ${{ matrix.service }} (${{ matrix.arch }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - account-service
+          - payment-service
+          - case-service
+          - notification-service
+          - api-gateway
+          - ai-copilot-service
+          - fraud-service
+          - simulator
+          - web
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Resolve image name and build context
+        id: vars
+        run: |
+          echo "image=${REGISTRY}/${GITHUB_REPOSITORY_OWNER,,}/payguard-${{ matrix.service }}" >> "$GITHUB_OUTPUT"
+          case "${{ matrix.service }}" in
+            fraud-service)
+              echo "context=services/fraud-service" >> "$GITHUB_OUTPUT"
+              echo "file=services/fraud-service/Dockerfile" >> "$GITHUB_OUTPUT"
+              echo "build-args=" >> "$GITHUB_OUTPUT" ;;
+            simulator)
+              echo "context=tools/simulator" >> "$GITHUB_OUTPUT"
+              echo "file=tools/simulator/Dockerfile" >> "$GITHUB_OUTPUT"
+              echo "build-args=" >> "$GITHUB_OUTPUT" ;;
+            web)
+              echo "context=web" >> "$GITHUB_OUTPUT"
+              echo "file=web/Dockerfile" >> "$GITHUB_OUTPUT"
+              echo "build-args=" >> "$GITHUB_OUTPUT" ;;
+            *)
+              # Java services: one Dockerfile, repository root as context, service folder as build argument.
+              echo "context=." >> "$GITHUB_OUTPUT"
+              echo "file=infra/docker/java-service.Dockerfile" >> "$GITHUB_OUTPUT"
+              echo "build-args=SERVICE=${{ matrix.service }}" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: OCI labels
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ steps.vars.outputs.image }}
+
+      - name: Build and push by digest (with SBOM + max provenance attestations)
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ steps.vars.outputs.context }}
+          file: ${{ steps.vars.outputs.file }}
+          build-args: ${{ steps.vars.outputs.build-args }}
+          platforms: linux/${{ matrix.arch }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ steps.vars.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha,scope=${{ matrix.service }}-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}-${{ matrix.arch }}
+
+      - name: Export digest
+        run: |
+          mkdir -p "${RUNNER_TEMP}/digests"
+          digest="${{ steps.build.outputs.digest }}"
+          touch "${RUNNER_TEMP}/digests/${digest#sha256:}"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: digests-${{ matrix.service }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish ${{ matrix.service }} (manifest, SBOM, provenance, signature)
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # Sigstore keyless signing + attestations
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - account-service
+          - payment-service
+          - case-service
+          - notification-service
+          - api-gateway
+          - ai-copilot-service
+          - fraud-service
+          - simulator
+          - web
+    steps:
+      - name: Image name
+        id: vars
+        run: echo "image=${REGISTRY}/${GITHUB_REPOSITORY_OWNER,,}/payguard-${{ matrix.service }}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digests-${{ matrix.service }}-*
+          merge-multiple: true
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tags (1.2.3, 1.2, latest for stable releases)
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ steps.vars.outputs.image }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+
+      - name: Create the multi-arch manifest list
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          docker buildx imagetools create \
+            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
+            $(printf '${{ steps.vars.outputs.image }}@sha256:%s ' *)
+
+      - name: Resolve the manifest-list digest
+        id: digest
+        run: |
+          ref="${{ steps.vars.outputs.image }}:${{ steps.meta.outputs.version }}"
+          digest=$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' | jq -r '.digest')
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+          echo "Published ${ref} (${digest})" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: SBOM (CycloneDX) of the published image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ steps.vars.outputs.image }}@${{ steps.digest.outputs.digest }}
+          format: cyclonedx
+          output: sbom-${{ matrix.service }}.cdx.json
+          version: ${{ env.TRIVY_VERSION }}
+
+      - name: Attest build provenance (SLSA, stored in GHCR and GitHub)
+        uses: actions/attest@v4
+        with:
+          subject-name: ${{ steps.vars.outputs.image }}
+          subject-digest: ${{ steps.digest.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Attest SBOM
+        uses: actions/attest@v4
+        with:
+          subject-name: ${{ steps.vars.outputs.image }}
+          subject-digest: ${{ steps.digest.outputs.digest }}
+          sbom-path: sbom-${{ matrix.service }}.cdx.json
+          push-to-registry: true
+          create-storage-record: false
+
+      # cosign-installer has no floating v4 tag; v4.1.4 installs cosign v3.x.
+      - uses: sigstore/cosign-installer@v4.1.4
+
+      - name: Sign keylessly (Sigstore Fulcio + Rekor, GitHub OIDC identity)
+        run: cosign sign --yes "${{ steps.vars.outputs.image }}@${{ steps.digest.outputs.digest }}"
+
+      - name: Verify the signature
+        run: |
+          cosign verify "${{ steps.vars.outputs.image }}@${{ steps.digest.outputs.digest }}" \
+            --certificate-identity "https://github.com/${{ github.workflow_ref }}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          echo "Signature verified for ${{ matrix.service }}" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sbom-${{ matrix.service }}
+          path: sbom-${{ matrix.service }}.cdx.json
+          retention-days: 90
+
+  github-release:
+    name: GitHub release
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: sboms
+          pattern: sbom-*
+          merge-multiple: true
+      - name: Create the release with image references and SBOMs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          version="${GITHUB_REF_NAME#v}"
+          {
+            echo "## Container images (linux/amd64 + linux/arm64, signed with cosign, SBOM + SLSA provenance attached)"
+            echo
+            for s in account-service payment-service case-service notification-service api-gateway ai-copilot-service fraud-service simulator web; do
+              echo "- \`ghcr.io/${owner}/payguard-${s}:${version}\`"
+            done
+            echo
+            echo "Deploy: \`helm upgrade --install payguard deploy/helm/payguard -n payguard --create-namespace -f deploy/helm/payguard/values-aks.yaml --set global.image.tag=${version}\`"
+          } > notes.md
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" sboms/*.json --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" sboms/*.json --title "PayGuard ${GITHUB_REF_NAME}" \
+              --notes-file notes.md --generate-notes --verify-tag
+          fi

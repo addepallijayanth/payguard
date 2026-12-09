@@ -1,0 +1,132 @@
+# =====================================================================================================
+# End-to-end: start the real stack with Docker Compose on a GitHub runner, run the Postman collection with
+# Newman and a k6 smoke test against it, and upload the reports. Manual for now (Actions tab, "Run workflow");
+# uncomment the nightly schedule below once a manual run has passed. A standard public-repo runner
+# (4 vCPU / 16 GB) fits the core stack (~6 GB).
+# =====================================================================================================
+name: E2E
+
+on:
+  workflow_dispatch:
+    inputs:
+      k6_script:
+        description: "k6 script in perf/k6/ to run after Newman"
+        required: false
+        default: smoke.js
+        type: choice
+        options: [smoke.js, payment-load.js]
+  # Nightly run, off until the stack has passed once on a runner (avoids a failure e-mail every night):
+  # schedule:
+  #   - cron: "30 20 * * *" # 02:00 IST every night
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: "24"
+  NEWMAN_VERSION: "6.2.3"
+  HTMLEXTRA_VERSION: "1.23.1"
+  K6_VERSION: "2.4.0"
+  BASE_URL: http://localhost:8080
+  KEYCLOAK_URL: http://localhost:8180
+  # Local demo password from infra/keycloak/payguard-realm.json (not a secret).
+  PAYGUARD_DEMO_PASSWORD: PayGuard-2026
+
+jobs:
+  e2e:
+    name: Compose stack + Newman + k6
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build and start the stack
+        run: |
+          mkdir -p reports
+          # --wait blocks until every service with a healthcheck is healthy. Readiness is verified explicitly
+          # below as well, so a one-shot init container exiting does not hide or fake a failure.
+          docker compose up -d --build --wait --wait-timeout 1200 \
+            || echo "::warning::docker compose --wait reported a problem; checking readiness explicitly"
+          docker compose ps -a
+
+      - name: Wait until login, gateway, saga services and fraud scoring answer
+        run: |
+          deadline=$((SECONDS + 600))
+          until curl -sf http://localhost:8000/health > /dev/null \
+            && token=$(curl -sf -X POST "${KEYCLOAK_URL}/realms/payguard/protocol/openid-connect/token" \
+                 -d grant_type=password -d client_id=payguard-cli -d username=alice \
+                 -d "password=${PAYGUARD_DEMO_PASSWORD}" | jq -r '.access_token // empty') \
+            && [ -n "$token" ] \
+            && curl -sf -H "Authorization: Bearer ${token}" "${BASE_URL}/api/accounts/me" > /dev/null; do
+            if [ "$SECONDS" -gt "$deadline" ]; then
+              echo "::error::Stack did not become ready within 10 minutes"
+              docker compose ps -a
+              exit 1
+            fi
+            echo "waiting for the stack..."
+            sleep 10
+          done
+          echo "Stack is ready"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Newman (Postman collection)
+        run: |
+          npm install -g "newman@${NEWMAN_VERSION}" "newman-reporter-htmlextra@${HTMLEXTRA_VERSION}"
+          newman run postman/PayGuard.postman_collection.json \
+            -e postman/environments/local.postman_environment.json \
+            --timeout-request 20000 \
+            -r cli,htmlextra,junit \
+            --reporter-htmlextra-export reports/newman/payguard.html \
+            --reporter-htmlextra-title "PayGuard API tests (${GITHUB_SHA::7})" \
+            --reporter-junit-export reports/newman/payguard.xml
+
+      - uses: grafana/setup-k6-action@v1
+        if: success() || failure()
+        with:
+          k6-version: ${{ env.K6_VERSION }}
+
+      - name: k6 (${{ inputs.k6_script || 'smoke.js' }})
+        if: success() || failure()
+        env:
+          SUMMARY_DIR: reports/k6
+        run: |
+          mkdir -p reports/k6
+          k6 run "perf/k6/${{ inputs.k6_script || 'smoke.js' }}"
+          if [ -f reports/k6/summary.txt ]; then
+            { echo '### k6'; echo '```'; cat reports/k6/summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Ledger still reconciles after the run
+        if: success() || failure()
+        run: |
+          token=$(curl -sf -X POST "${KEYCLOAK_URL}/realms/payguard/protocol/openid-connect/token" \
+            -d grant_type=password -d client_id=payguard-cli -d username=admin \
+            -d "password=${PAYGUARD_DEMO_PASSWORD}" | jq -r '.access_token')
+          report=$(curl -sf -H "Authorization: Bearer ${token}" "${BASE_URL}/api/ledger/integrity")
+          echo "$report" | jq . | tee reports/ledger-integrity.json
+          [ "$(echo "$report" | jq -r '.balanced')" = "true" ]
+
+      - name: Collect container logs
+        if: always()
+        run: |
+          docker compose ps -a > reports/compose-ps.txt 2>&1 || true
+          docker compose logs --no-color --timestamps > reports/compose-logs.txt 2>&1 || true
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-reports
+          path: reports/
+          retention-days: 14
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v --remove-orphans

@@ -1,0 +1,91 @@
+{{- if .Values.valkey.enabled }}
+# Valkey (BSD-licensed Redis fork): gateway rate-limit buckets and fraud-service velocity state.
+# Cache only (no persistence), like compose.yaml. Production: a managed Redis-compatible service or a replicated
+# Valkey with Sentinel.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: valkey
+  labels:
+    {{- include "payguard.labels" (dict "root" . "name" "valkey" "component" "infra") | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-2" | nindent 4 }}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "payguard.selectorLabels" (dict "root" . "name" "valkey") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "payguard.labels" (dict "root" . "name" "valkey" "component" "infra") | nindent 8 }}
+        payguard.io/egress: restricted
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {{- include "payguard.podSecurityContext" (dict "root" . "override" (dict "runAsUser" 999 "runAsGroup" 1000 "fsGroup" 1000)) | nindent 8 }}
+      containers:
+        - name: valkey
+          image: {{ .Values.valkey.image }}
+          imagePullPolicy: IfNotPresent
+          args:
+            - valkey-server
+            - --save
+            - ""
+            - --appendonly
+            - "no"
+            - --maxmemory
+            - {{ .Values.valkey.maxmemory | quote }}
+            - --maxmemory-policy
+            - allkeys-lru
+          ports:
+            - name: valkey
+              containerPort: 6379
+              protocol: TCP
+          livenessProbe:
+            tcpSocket:
+              port: valkey
+            periodSeconds: 10
+          readinessProbe:
+            exec:
+              command: ["valkey-cli", "ping"]
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.valkey.resources | nindent 12 }}
+          securityContext:
+            {{- include "payguard.containerSecurityContext" (dict "root" .) | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: valkey
+  labels:
+    {{- include "payguard.labels" (dict "root" . "name" "valkey" "component" "infra") | nindent 4 }}
+  annotations:
+    {{- include "payguard.syncWave" "-2" | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "payguard.selectorLabels" (dict "root" . "name" "valkey") | nindent 4 }}
+  ports:
+    - name: valkey
+      port: 6379
+      targetPort: valkey
+      protocol: TCP
+{{- end }}

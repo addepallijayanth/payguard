@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ScoreRisk",
+  "type": "object",
+  "required": ["paymentId", "customerId", "fromAccountId", "toAccountId", "amountMinor", "currency", "channel", "initiatedAt"],
+  "properties": {
+    "paymentId": { "type": "string", "format": "uuid" },
+    "customerId": { "type": "string", "minLength": 1 },
+    "fromAccountId": { "type": "string", "format": "uuid" },
+    "toAccountId": { "type": "string", "format": "uuid" },
+    "amountMinor": { "type": "integer", "minimum": 1 },
+    "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+    "channel": { "type": "string", "enum": ["WEB", "MOBILE", "API", "CARD"] },
+    "merchantCategory": { "type": ["string", "null"], "pattern": "^[0-9]{4}$" },
+    "deviceId": { "type": ["string", "null"], "maxLength": 64 },
+    "ipAddress": { "type": ["string", "null"], "maxLength": 45 },
+    "country": { "type": ["string", "null"], "pattern": "^[A-Z]{2}$" },
+    "initiatedAt": { "type": "string", "format": "date-time" }
+  },
+  "additionalProperties": false
+}

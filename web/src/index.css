@@ -1,0 +1,267 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+/* Class-based dark mode: <html class="dark"> is managed by ThemeProvider and public/theme-init.js. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ------------------------------------------------------------------------------------------------
+ * Design tokens. Neutral slate base, one strong indigo accent, semantic status colours.
+ * ---------------------------------------------------------------------------------------------- */
+:root {
+  --radius: 0.625rem;
+
+  --background: oklch(0.984 0.003 247.858);
+  --foreground: oklch(0.208 0.042 265.755);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.208 0.042 265.755);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.208 0.042 265.755);
+
+  --primary: oklch(0.511 0.262 276.966);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.968 0.007 247.896);
+  --secondary-foreground: oklch(0.279 0.041 260.031);
+  --muted: oklch(0.968 0.007 247.896);
+  --muted-foreground: oklch(0.554 0.046 257.417);
+  --accent: oklch(0.962 0.018 272.314);
+  --accent-foreground: oklch(0.398 0.195 277.366);
+
+  --destructive: oklch(0.586 0.253 17.585);
+  --success: oklch(0.596 0.145 163.225);
+  --success-foreground: oklch(0.985 0 0);
+  --warning: oklch(0.666 0.179 58.318);
+  --warning-foreground: oklch(0.985 0 0);
+  --info: oklch(0.588 0.158 241.966);
+
+  --border: oklch(0.929 0.013 255.508);
+  --input: oklch(0.904 0.016 255.5);
+  --ring: oklch(0.585 0.233 277.117);
+
+  --chart-1: oklch(0.585 0.233 277.117);
+  --chart-2: oklch(0.696 0.17 162.48);
+  --chart-3: oklch(0.769 0.188 70.08);
+  --chart-4: oklch(0.645 0.246 16.439);
+  --chart-5: oklch(0.685 0.169 237.323);
+  --chart-6: oklch(0.704 0.04 256.788);
+
+  --sidebar: oklch(1 0 0);
+  --sidebar-foreground: oklch(0.372 0.044 257.287);
+  --sidebar-border: oklch(0.929 0.013 255.508);
+  --sidebar-accent: oklch(0.962 0.018 272.314);
+  --sidebar-accent-foreground: oklch(0.398 0.195 277.366);
+}
+
+.dark {
+  --background: oklch(0.141 0.02 268);
+  --foreground: oklch(0.968 0.007 247.896);
+  --card: oklch(0.183 0.024 266);
+  --card-foreground: oklch(0.968 0.007 247.896);
+  --popover: oklch(0.2 0.026 266);
+  --popover-foreground: oklch(0.968 0.007 247.896);
+
+  --primary: oklch(0.673 0.182 276.935);
+  --primary-foreground: oklch(0.18 0.04 270);
+  --secondary: oklch(0.255 0.03 264);
+  --secondary-foreground: oklch(0.929 0.013 255.508);
+  --muted: oklch(0.235 0.027 264);
+  --muted-foreground: oklch(0.704 0.04 256.788);
+  --accent: oklch(0.27 0.06 275);
+  --accent-foreground: oklch(0.87 0.065 274.039);
+
+  --destructive: oklch(0.645 0.246 16.439);
+  --success: oklch(0.696 0.17 162.48);
+  --success-foreground: oklch(0.18 0.04 165);
+  --warning: oklch(0.769 0.188 70.08);
+  --warning-foreground: oklch(0.2 0.05 60);
+  --info: oklch(0.746 0.16 232.661);
+
+  --border: oklch(1 0 0 / 9%);
+  --input: oklch(1 0 0 / 14%);
+  --ring: oklch(0.585 0.233 277.117);
+
+  --chart-1: oklch(0.673 0.182 276.935);
+  --chart-2: oklch(0.765 0.177 163.223);
+  --chart-3: oklch(0.828 0.189 84.429);
+  --chart-4: oklch(0.712 0.194 13.428);
+  --chart-5: oklch(0.746 0.16 232.661);
+  --chart-6: oklch(0.554 0.046 257.417);
+
+  --sidebar: oklch(0.16 0.022 267);
+  --sidebar-foreground: oklch(0.869 0.022 252.894);
+  --sidebar-border: oklch(1 0 0 / 8%);
+  --sidebar-accent: oklch(0.257 0.06 275);
+  --sidebar-accent-foreground: oklch(0.93 0.034 272.788);
+}
+
+@theme {
+  --font-sans:
+    'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
+  --font-mono:
+    ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+
+  --animate-live-ping: live-ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
+  --animate-row-flash: row-flash 1.4s ease-out;
+  --animate-caret: caret 1s steps(2, start) infinite;
+
+  @keyframes live-ping {
+    75%,
+    100% {
+      transform: scale(2.4);
+      opacity: 0;
+    }
+  }
+  @keyframes row-flash {
+    from {
+      background-color: color-mix(in oklab, var(--primary) 14%, transparent);
+    }
+    to {
+      background-color: transparent;
+    }
+  }
+  @keyframes caret {
+    to {
+      visibility: hidden;
+    }
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-feature-settings:
+      'cv11' 1,
+      'ss01' 1;
+    min-height: 100svh;
+  }
+
+  ::selection {
+    background-color: color-mix(in oklab, var(--primary) 22%, transparent);
+  }
+
+  /* Thin, theme-aware scrollbars. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--muted-foreground) 35%, transparent) transparent;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  /* Rendered markdown (copilot answers and SAR drafts). */
+  .markdown {
+    @apply text-sm leading-relaxed text-foreground;
+  }
+  .markdown > * + * {
+    @apply mt-3;
+  }
+  .markdown h1 {
+    @apply text-lg font-semibold tracking-tight;
+  }
+  .markdown h2 {
+    @apply mt-5 text-base font-semibold tracking-tight;
+  }
+  .markdown h3 {
+    @apply mt-4 text-sm font-semibold;
+  }
+  .markdown p {
+    @apply leading-relaxed;
+  }
+  .markdown ul {
+    @apply list-disc space-y-1 pl-5;
+  }
+  .markdown ol {
+    @apply list-decimal space-y-1 pl-5;
+  }
+  .markdown a {
+    @apply font-medium text-primary underline underline-offset-4;
+  }
+  .markdown strong {
+    @apply font-semibold;
+  }
+  .markdown blockquote {
+    @apply border-l-2 border-primary/40 pl-3 text-muted-foreground italic;
+  }
+  .markdown code {
+    @apply rounded bg-muted px-1 py-0.5 font-mono text-[0.85em];
+  }
+  .markdown pre {
+    @apply overflow-x-auto rounded-md bg-muted p-3 text-xs;
+  }
+  .markdown pre code {
+    @apply bg-transparent p-0;
+  }
+  .markdown table {
+    @apply w-full border-collapse text-xs;
+  }
+  .markdown th {
+    @apply border-b px-2 py-1.5 text-left font-semibold;
+  }
+  .markdown td {
+    @apply border-b px-2 py-1.5 align-top;
+  }
+  .markdown hr {
+    @apply my-4 border-border;
+  }
+}
