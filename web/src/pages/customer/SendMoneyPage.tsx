@@ -597,7 +597,7 @@ export default function SendMoneyPage() {
               (values.toAccountId
                 ? isUuid(values.toAccountId)
                   ? maskAccountId(values.toAccountId)
-                  : values.toAccountId.toUpperCase()
+                  : String(values.toAccountId).toUpperCase()
                 : '—')
             }
             payeeCategory={
