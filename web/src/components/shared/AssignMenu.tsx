@@ -8,7 +8,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { CASE_ANALYSTS } from '@/lib/labels';
+/** Staff who can work fraud cases (Keycloak usernames are lower case), in menu order. */
+const CASE_ANALYSTS: readonly { username: string; name: string }[] = [
+  { username: 'jayanth-a', name: 'Jayanth A' },
+  { username: 'priyanka-s', name: 'Priyanka S' },
+  { username: 'deepika-p', name: 'Deepika P' },
+];
 
 interface AssignMenuProps {
   /** Username of the signed-in analyst; listed first as "me". */
