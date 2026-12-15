@@ -35,3 +35,22 @@ export function isAccountNumber(value: string | null | undefined): value is stri
 export function normalizeAccountNumber(value: string): string {
   return value.trim().toUpperCase();
 }
+
+/**
+ * Staff account page address. The account number (PG-000-01-IN) keeps the internal UUID out of the
+ * address bar; the id is only used until the number is known (the page then swaps it for the number).
+ */
+export function accountPath(account: { id: string; accountNumber?: string | null }): string {
+  return `/analyst/accounts/${account.accountNumber || account.id}`;
+}
+
+/** Router state that account links carry, so the account page can load before the number lookup returns. */
+export interface AccountLinkState {
+  accountId: string;
+}
+
+export function accountIdFromState(state: unknown): string | null {
+  if (typeof state !== 'object' || state === null || !('accountId' in state)) return null;
+  const { accountId } = state as { accountId: unknown };
+  return typeof accountId === 'string' && isUuid(accountId) ? accountId : null;
+}

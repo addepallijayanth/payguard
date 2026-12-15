@@ -196,7 +196,7 @@ function AccountCard({ account, featured }: { account: AccountResponse; featured
           />
         </span>
         <Link
-          to={`/app/send?from=${account.id}`}
+          to={`/app/send?from=${account.accountNumber || account.id}`}
           className={cn(
             'inline-flex items-center gap-1 rounded-sm text-xs font-medium focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
             featured ? 'text-white hover:text-indigo-100' : 'text-primary hover:underline',

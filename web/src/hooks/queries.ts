@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { queryOptions, useQueries, useQuery } from '@tanstack/react-query';
 import { getAccountByNumber, getMerchants, getMyAccounts, getPublicAccount } from '@/api/accounts';
 import { getCaseStats } from '@/api/cases';
 import { getCopilotStatus } from '@/api/copilot';
@@ -34,6 +34,27 @@ export function usePublicAccount(id: string | null | undefined, enabled = true) 
     retry: false,
     meta: { silent: true },
   });
+}
+
+/** Account numbers for several account ids (e.g. graph nodes); shares the usePublicAccount cache. */
+export function useAccountNumbers(ids: readonly string[]): ReadonlyMap<string, string> {
+  const unique = [...new Set(ids)].filter((id) => isUuid(id));
+  const results = useQueries({
+    queries: unique.map((id) =>
+      queryOptions({
+        queryKey: queryKeys.accounts.public(id),
+        queryFn: ({ signal }) => getPublicAccount(id, signal),
+        staleTime: Infinity,
+        retry: false,
+        meta: { silent: true },
+      }),
+    ),
+  });
+  const numbers = new Map<string, string>();
+  results.forEach((result, i) => {
+    if (result.data?.accountNumber) numbers.set(unique[i], result.data.accountNumber);
+  });
+  return numbers;
 }
 
 /** Beneficiary lookup by account number (PG-000-02-IN, any case); same masked view as usePublicAccount. */

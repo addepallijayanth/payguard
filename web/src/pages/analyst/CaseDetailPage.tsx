@@ -22,7 +22,7 @@ import { DataTable, type Column } from '@/components/shared/DataTable';
 import { DetailItem, SlaChip, TimeAgo } from '@/components/shared/misc';
 import { MoneyText } from '@/components/shared/MoneyText';
 import { PageHeader } from '@/components/shared/PageHeader';
-import { AccountNumberText, PayeeName } from '@/components/shared/PayeeName';
+import { AccountLink, PayeeName } from '@/components/shared/PayeeName';
 import { ReasonBars, RiskGauge, RulesList } from '@/components/shared/risk';
 import { CardSkeleton, EmptyState, ErrorState } from '@/components/shared/states';
 import { AuditTrail } from '@/features/cases/AuditTrail';
@@ -34,6 +34,7 @@ import { formatDate, formatDateTime, shortId } from '@/lib/format';
 import { channelLabel, countryName, mccLabel, openReasonLabel, priorityMeta } from '@/lib/labels';
 import { formatMoney } from '@/lib/money';
 import { notifyError } from '@/lib/notify';
+import { accountPath, type AccountLinkState } from '@/lib/utils';
 
 export default function CaseDetailPage() {
   const { caseId = '' } = useParams();
@@ -294,9 +295,7 @@ function PaymentSummaryCard({
             <div className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <p className="text-xs text-muted-foreground">From @{caseItem.customerId}</p>
-                <Link to={`/analyst/accounts/${caseItem.fromAccountId}`} className="font-mono text-sm text-primary hover:underline">
-                  <AccountNumberText accountId={caseItem.fromAccountId} />
-                </Link>
+                <AccountLink accountId={caseItem.fromAccountId} className="text-sm" />
               </div>
               <ArrowUpRight className="hidden size-4 rotate-45 text-muted-foreground sm:block" aria-hidden="true" />
               <PayeeName accountId={caseItem.toAccountId} merchantCategory={payment?.merchantCategory} />
@@ -424,6 +423,7 @@ function AccountSnapshotCard({ accountId }: { accountId: string }) {
     queryFn: ({ signal }) => getAccount(accountId, signal),
   });
   const a = account.data;
+  const linkState: AccountLinkState = { accountId };
   return (
     <Card>
       <CardHeader>
@@ -433,7 +433,7 @@ function AccountSnapshotCard({ accountId }: { accountId: string }) {
         </div>
         <CardAction>
           <Button asChild variant="ghost" size="sm">
-            <Link to={`/analyst/accounts/${accountId}`}>
+            <Link to={accountPath(a ?? { id: accountId })} state={linkState}>
               Explore <ArrowUpRight aria-hidden="true" />
             </Link>
           </Button>

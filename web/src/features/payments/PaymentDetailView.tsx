@@ -14,11 +14,11 @@ import { IdText } from '@/components/shared/CopyButton';
 import { DetailItem, TimeAgo } from '@/components/shared/misc';
 import { MoneyText } from '@/components/shared/MoneyText';
 import { PageHeader } from '@/components/shared/PageHeader';
-import { AccountNumberText, PayeeName } from '@/components/shared/PayeeName';
+import { AccountLink, AccountNumberText, PayeeName } from '@/components/shared/PayeeName';
 import { PaymentTimeline } from '@/components/shared/PaymentTimeline';
 import { ReasonBars, RiskGauge, RulesList } from '@/components/shared/risk';
 import { ErrorState } from '@/components/shared/states';
-import { useThresholds } from '@/hooks/queries';
+import { usePublicAccount, useThresholds } from '@/hooks/queries';
 import { formatDateTime } from '@/lib/format';
 import { channelLabel, describeFailure, isTerminalStatus, mccLabel, paymentStatusMeta } from '@/lib/labels';
 import { formatMoney } from '@/lib/money';
@@ -102,12 +102,7 @@ export function PaymentDetailView({ variant }: PaymentDetailViewProps) {
         description={paymentStatusMeta(payment.status).description}
         actions={
           variant === 'customer' ? (
-            <Button asChild variant="outline">
-              <Link to={`/app/send?from=${payment.fromAccountId}`}>
-                <RefreshCw aria-hidden="true" />
-                New payment
-              </Link>
-            </Button>
+            <NewPaymentButton fromAccountId={payment.fromAccountId} />
           ) : payment.caseId ? (
             <Button asChild>
               <Link to={`/analyst/cases/${payment.caseId}`}>
@@ -177,9 +172,7 @@ export function PaymentDetailView({ variant }: PaymentDetailViewProps) {
               <DetailItem label="Channel">{channelLabel(payment.channel)}</DetailItem>
               <DetailItem label="From account">
                 {variant === 'analyst' ? (
-                  <Link to={`/analyst/accounts/${payment.fromAccountId}`} className="font-mono text-xs text-primary hover:underline">
-                    <AccountNumberText accountId={payment.fromAccountId} />
-                  </Link>
+                  <AccountLink accountId={payment.fromAccountId} />
                 ) : (
                   <span className="font-mono text-xs">
                     <AccountNumberText accountId={payment.fromAccountId} />
@@ -190,9 +183,7 @@ export function PaymentDetailView({ variant }: PaymentDetailViewProps) {
               {variant === 'analyst' ? <DetailItem label="Customer">@{payment.customerId}</DetailItem> : null}
               {variant === 'analyst' ? (
                 <DetailItem label="Payee account">
-                  <Link to={`/analyst/accounts/${payment.toAccountId}`} className="font-mono text-xs text-primary hover:underline">
-                    <AccountNumberText accountId={payment.toAccountId} />
-                  </Link>
+                  <AccountLink accountId={payment.toAccountId} />
                 </DetailItem>
               ) : null}
               <DetailItem label="Created" className="col-span-2">
@@ -214,6 +205,19 @@ export function PaymentDetailView({ variant }: PaymentDetailViewProps) {
         </Card>
       </div>
     </>
+  );
+}
+
+/** "New payment" from the same account; the link carries the account number, not the internal id. */
+function NewPaymentButton({ fromAccountId }: { fromAccountId: string }) {
+  const from = usePublicAccount(fromAccountId);
+  return (
+    <Button asChild variant="outline">
+      <Link to={`/app/send?from=${from.data?.accountNumber || fromAccountId}`}>
+        <RefreshCw aria-hidden="true" />
+        New payment
+      </Link>
+    </Button>
   );
 }
 

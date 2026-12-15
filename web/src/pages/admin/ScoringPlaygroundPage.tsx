@@ -1,13 +1,15 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { z } from 'zod';
 import { CircleAlert, Copy, FlaskConical, History, Play, Shuffle, Sparkles, Zap } from 'lucide-react';
 import { toast } from 'sonner';
+import { getAccountByNumber } from '@/api/accounts';
 import { isApiError } from '@/api/client';
 import { scoreRisk } from '@/api/fraud';
+import { queryKeys } from '@/api/queryKeys';
 import type { RiskScored, ScoreRiskRequest } from '@/api/types';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -27,14 +29,21 @@ import { copyToClipboard } from '@/lib/clipboard';
 import { formatDuration, formatScore, formatTime } from '@/lib/format';
 import { CHANNEL_LABELS, featureDescription, mccLabel } from '@/lib/labels';
 import { formatMoney, parseAmountToMinor, SUPPORTED_CURRENCIES } from '@/lib/money';
-import { cn, UUID_PATTERN } from '@/lib/utils';
+import { notifyError } from '@/lib/notify';
+import { cn, isAccountNumber, isUuid, normalizeAccountNumber } from '@/lib/utils';
 import { randomDeviceId, uuid } from '@/lib/uuid';
+
+// Accounts are entered by account number (PG-000-01-IN); an internal id is still accepted.
+const accountField = z
+  .string()
+  .trim()
+  .refine((v) => isAccountNumber(v) || isUuid(v), 'Enter an account number, e.g. PG-000-01-IN');
 
 const schema = z
   .object({
     customerId: z.string().trim().min(1, 'Required').max(64, 'Too long'),
-    fromAccountId: z.string().trim().regex(UUID_PATTERN, 'Enter an account UUID'),
-    toAccountId: z.string().trim().regex(UUID_PATTERN, 'Enter an account UUID'),
+    fromAccountId: accountField,
+    toAccountId: accountField,
     amount: z.string().trim().min(1, 'Enter an amount'),
     currency: z.enum(SUPPORTED_CURRENCIES),
     channel: z.enum(CHANNEL_VALUES),
@@ -71,9 +80,9 @@ const todayAt = (hour: number) => {
   return format(d, "yyyy-MM-dd'T'HH:mm");
 };
 
-// Seed accounts: Sanidhya Sharma's PG-000-01-IN and simulator customer Ananya Iyer's PG-000-07-IN.
-const SANIDHYA_INR = 'a1000000-0000-4000-8000-000000000001';
-const ANANYA_INR = 'a1000000-0000-4000-8000-000000000007';
+// Seed accounts: Sanidhya Sharma (main customer) and Ananya Iyer (simulator customer).
+const SANIDHYA_INR = 'PG-000-01-IN';
+const ANANYA_INR = 'PG-000-07-IN';
 
 interface Preset {
   id: string;
@@ -90,7 +99,7 @@ const PRESETS: Preset[] = [
     values: () => ({
       customerId: 'sanidhya-s',
       fromAccountId: SANIDHYA_INR,
-      toAccountId: 'b1000000-0000-4000-8000-000000000001',
+      toAccountId: 'PGM-000-01-IN',
       amount: '850.00',
       merchantCategory: '5411',
       channel: 'WEB',
@@ -106,7 +115,7 @@ const PRESETS: Preset[] = [
     values: () => ({
       customerId: 'ananya-i',
       fromAccountId: ANANYA_INR,
-      toAccountId: 'b1000000-0000-4000-8000-000000000010',
+      toAccountId: 'PGM-000-10-IN',
       amount: '48000.00',
       merchantCategory: '6051',
       channel: 'API',
@@ -122,7 +131,7 @@ const PRESETS: Preset[] = [
     values: () => ({
       customerId: 'sanidhya-s',
       fromAccountId: SANIDHYA_INR,
-      toAccountId: 'b1000000-0000-4000-8000-000000000002',
+      toAccountId: 'PGM-000-02-IN',
       amount: '250.00',
       merchantCategory: '5814',
       channel: 'WEB',
@@ -137,7 +146,7 @@ const PRESETS: Preset[] = [
     values: () => ({
       customerId: 'ananya-i',
       fromAccountId: ANANYA_INR,
-      toAccountId: 'b1000000-0000-4000-8000-000000000008',
+      toAccountId: 'PGM-000-08-IN',
       amount: '20000.00',
       merchantCategory: '5815',
       channel: 'MOBILE',
@@ -153,7 +162,7 @@ const PRESETS: Preset[] = [
     values: () => ({
       customerId: 'sanidhya-s',
       fromAccountId: SANIDHYA_INR,
-      toAccountId: 'b1000000-0000-4000-8000-000000000007',
+      toAccountId: 'PGM-000-07-IN',
       amount: '750000.00',
       merchantCategory: '5944',
       channel: 'WEB',
@@ -174,7 +183,7 @@ interface Run {
 const DEFAULTS: ScoreFormValues = {
   customerId: 'sanidhya-s',
   fromAccountId: SANIDHYA_INR,
-  toAccountId: 'b1000000-0000-4000-8000-000000000001',
+  toAccountId: 'PGM-000-01-IN',
   amount: '850.00',
   currency: 'INR',
   channel: 'WEB',
@@ -186,6 +195,7 @@ const DEFAULTS: ScoreFormValues = {
 };
 
 export default function ScoringPlaygroundPage() {
+  const queryClient = useQueryClient();
   const merchants = useMerchants();
   const thresholds = useThresholds();
   const [runs, setRuns] = useState<Run[]>([]);
@@ -195,11 +205,25 @@ export default function ScoringPlaygroundPage() {
   const form = useForm<ScoreFormValues>({ resolver: zodResolver(schema), defaultValues: DEFAULTS, mode: 'onTouched' });
   const { control, register, handleSubmit, setValue, getValues, reset, formState } = form;
 
-  const toRequest = (values: ScoreFormValues): ScoreRiskRequest => ({
+  // ScoreRisk carries the internal account ids: swap account numbers for them (cached per number).
+  const resolveAccountId = async (value: string): Promise<string> => {
+    const trimmed = value.trim();
+    if (!isAccountNumber(trimmed)) return trimmed;
+    const accountNumber = normalizeAccountNumber(trimmed);
+    const account = await queryClient.fetchQuery({
+      queryKey: queryKeys.accounts.byNumber(accountNumber),
+      queryFn: ({ signal }) => getAccountByNumber(accountNumber, signal),
+      staleTime: Infinity,
+      meta: { silent: true },
+    });
+    return account.id;
+  };
+
+  const toRequest = async (values: ScoreFormValues): Promise<ScoreRiskRequest> => ({
     paymentId: uuid(),
     customerId: values.customerId.trim(),
-    fromAccountId: values.fromAccountId.trim(),
-    toAccountId: values.toAccountId.trim(),
+    fromAccountId: await resolveAccountId(values.fromAccountId),
+    toAccountId: await resolveAccountId(values.toAccountId),
     amountMinor: parseAmountToMinor(values.amount, values.currency) ?? 0,
     currency: values.currency,
     channel: values.channel,
@@ -211,9 +235,12 @@ export default function ScoringPlaygroundPage() {
   });
 
   const score = useMutation({
-    mutationFn: (request: ScoreRiskRequest) => scoreRisk(request),
+    mutationFn: async (values: ScoreFormValues) => {
+      const request = await toRequest(values);
+      return { request, result: await scoreRisk(request) };
+    },
     meta: { silent: true },
-    onSuccess: (result, request) => {
+    onSuccess: ({ request, result }) => {
       const run: Run = { id: uuid(), label: presetLabel, at: Date.now(), request, result };
       setRuns((previous) => [run, ...previous].slice(0, 8));
       setSelectedRun(run.id);
@@ -230,8 +257,12 @@ export default function ScoringPlaygroundPage() {
   const error = score.error;
 
   const copyPayload = async () => {
-    const ok = await copyToClipboard(JSON.stringify(toRequest(getValues()), null, 2));
-    if (ok) toast.success('ScoreRisk payload copied');
+    try {
+      const ok = await copyToClipboard(JSON.stringify(await toRequest(getValues()), null, 2));
+      if (ok) toast.success('ScoreRisk payload copied');
+    } catch (failure) {
+      notifyError(failure, { fallbackTitle: "Couldn't build the payload" });
+    }
   };
 
   return (
@@ -264,7 +295,9 @@ export default function ScoringPlaygroundPage() {
               <CardTitle className="flex items-center gap-2">
                 <FlaskConical className="size-4 text-muted-foreground" aria-hidden="true" /> ScoreRisk payload
               </CardTitle>
-              <CardDescription>Fields follow contracts/events/score-risk.schema.json</CardDescription>
+              <CardDescription>
+                Fields follow contracts/events/score-risk.schema.json; account numbers are sent as the internal account ids.
+              </CardDescription>
             </div>
             <CardAction>
               <Button type="button" variant="ghost" size="sm" onClick={() => void copyPayload()}>
@@ -274,7 +307,7 @@ export default function ScoringPlaygroundPage() {
           </CardHeader>
           <CardContent>
             <form
-              onSubmit={handleSubmit((values) => score.mutate(toRequest(values)))}
+              onSubmit={handleSubmit((values) => score.mutate(values))}
               onChange={() => setPresetLabel('Custom')}
               noValidate
               className="space-y-4"
@@ -288,16 +321,16 @@ export default function ScoringPlaygroundPage() {
                 </Field>
               </div>
               <Field label="From account" error={formState.errors.fromAccountId?.message} htmlFor="fromAccountId">
-                <Input id="fromAccountId" className="font-mono text-[13px]" {...register('fromAccountId')} />
+                <Input id="fromAccountId" placeholder="PG-000-01-IN" className="font-mono text-[13px]" {...register('fromAccountId')} />
               </Field>
               <Field label="To account" error={formState.errors.toAccountId?.message} htmlFor="toAccountId">
-                <Input id="toAccountId" className="font-mono text-[13px]" {...register('toAccountId')} />
+                <Input id="toAccountId" placeholder="PGM-000-01-IN" className="font-mono text-[13px]" {...register('toAccountId')} />
                 {merchants.data && merchants.data.length > 0 ? (
                   <Select
                     onValueChange={(id) => {
                       const merchant = merchants.data?.find((m) => m.id === id);
                       if (!merchant) return;
-                      setValue('toAccountId', merchant.id, { shouldValidate: true });
+                      setValue('toAccountId', merchant.accountNumber || merchant.id, { shouldValidate: true });
                       setValue('merchantCategory', merchant.merchantCategory ?? '', { shouldValidate: true });
                       setPresetLabel('Custom');
                     }}

@@ -27,6 +27,7 @@ import { PageHeader } from '@/components/shared/PageHeader';
 import { ErrorState } from '@/components/shared/states';
 import { TimeAgo } from '@/components/shared/misc';
 import { IdText } from '@/components/shared/CopyButton';
+import { AccountLink } from '@/components/shared/PayeeName';
 import { config } from '@/config';
 import { useCopilotStatus } from '@/hooks/queries';
 import { formatDateTime, formatNumber } from '@/lib/format';
@@ -169,7 +170,7 @@ function LedgerIntegrityCard({ query }: { query: UseQueryResult<LedgerIntegrityR
                 <ul className="flex flex-wrap gap-2">
                   {(report.mismatchedAccountIds ?? []).map((id) => (
                     <li key={id}>
-                      <IdText id={id} />
+                      <AccountLink accountId={id} />
                     </li>
                   ))}
                 </ul>

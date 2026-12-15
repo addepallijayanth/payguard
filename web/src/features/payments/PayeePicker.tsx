@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { CircleAlert, CircleCheck, Hash, LoaderCircle, Search, Store, User } from 'lucide-react';
 import { isApiError } from '@/api/client';
+import { queryKeys } from '@/api/queryKeys';
 import type { PublicAccount } from '@/api/types';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -169,6 +171,16 @@ function MerchantList({
   );
 }
 
+/** Account number for an internal id the app has already seen (merchant directory or an earlier lookup). */
+function cachedAccountNumber(queryClient: QueryClient, id: string): string | null {
+  const known: (PublicAccount | undefined)[] = [
+    ...(queryClient.getQueryData<PublicAccount[]>(queryKeys.accounts.merchants()) ?? []),
+    queryClient.getQueryData<PublicAccount>(queryKeys.accounts.public(id)),
+    ...queryClient.getQueriesData<PublicAccount>({ queryKey: ['accounts', 'by-number'] }).map(([, data]) => data),
+  ];
+  return known.find((account) => account?.id === id)?.accountNumber || null;
+}
+
 function AccountLookup({
   value,
   onChange,
@@ -176,7 +188,9 @@ function AccountLookup({
   invalid,
   describedBy,
 }: Omit<PayeePickerProps, 'mode' | 'onModeChange'>) {
-  const [draft, setDraft] = useState(value);
+  const queryClient = useQueryClient();
+  // The form keeps the payee's internal id; show the account number instead when it is already known.
+  const [draft, setDraft] = useState(() => (isUuid(value) ? (cachedAccountNumber(queryClient, value) ?? value) : value));
   const trimmed = draft.trim();
   // Payers normally type the account number (PG-000-02-IN); a full account ID (UUID) still works.
   const byId = isUuid(trimmed);
@@ -211,6 +225,13 @@ function AccountLookup({
     if (payee) onChangeRef.current(payee.id, payee);
   }, [payee]);
 
+  // An id that was not cached resolves here: swap it for the account number in the input.
+  useEffect(() => {
+    if (!byId || !payee?.accountNumber) return;
+    queryClient.setQueryData(queryKeys.accounts.byNumber(payee.accountNumber), payee);
+    setDraft(payee.accountNumber);
+  }, [byId, payee, queryClient]);
+
   return (
     <div className="space-y-3">
       <Input
@@ -231,7 +252,7 @@ function AccountLookup({
       ) : !valid ? (
         <p className="text-xs text-muted-foreground">
           An account number looks like <span className="font-mono">PG-000-02-IN</span> (merchants{' '}
-          <span className="font-mono">PGM-000-01-IN</span>). A full account ID (UUID) works too.
+          <span className="font-mono">PGM-000-01-IN</span>).
         </p>
       ) : lookup.isLoading ? (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">

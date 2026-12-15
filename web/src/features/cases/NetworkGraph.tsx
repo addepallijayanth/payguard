@@ -3,8 +3,9 @@ import { useNavigate } from 'react-router';
 import { Globe, Landmark, Smartphone } from 'lucide-react';
 import type { AccountNetwork, NetworkNode } from '@/api/types';
 import { RiskBadge } from '@/components/shared/badges';
+import { useAccountNumbers } from '@/hooks/queries';
 import { maskAccountId } from '@/lib/format';
-import { cn, isUuid } from '@/lib/utils';
+import { accountPath, cn, isUuid, type AccountLinkState } from '@/lib/utils';
 
 interface PlacedNode {
   node: NetworkNode;
@@ -91,11 +92,12 @@ function truncate(text: string, max = 16): string {
 
 /**
  * Node ids from fraud-service: the raw accountId for accounts, "device:<id>" for devices and
- * "ip:<addr>" for IPs. Use the label when present, otherwise the id without its prefix.
+ * "ip:<addr>" for IPs. Accounts show their account number (PG-000-01-IN) rather than the internal id;
+ * other nodes use the label when present, otherwise the id without its prefix.
  */
-function nodeLabel(node: NetworkNode): string {
+function nodeLabel(node: NetworkNode, accountNumbers: ReadonlyMap<string, string>): string {
+  if (node.type === 'ACCOUNT') return accountNumbers.get(node.id) ?? maskAccountId(node.id);
   if (node.label) return node.label;
-  if (node.type === 'ACCOUNT') return maskAccountId(node.id);
   return node.id.replace(/^(device|ip):/i, '');
 }
 
@@ -104,6 +106,12 @@ export function NetworkGraph({ network }: { network: AccountNetwork }) {
   const [hovered, setHovered] = useState<string | null>(null);
   const { nodes, index } = useMemo(() => radialLayout(network), [network]);
   const linked = nodes.filter((p) => p.node.type === 'ACCOUNT' && p.node.id !== network.accountId);
+  const accountNumbers = useAccountNumbers(nodes.filter((p) => p.node.type === 'ACCOUNT').map((p) => p.node.id));
+  const label = (node: NetworkNode) => nodeLabel(node, accountNumbers);
+  const openAccount = (id: string) => {
+    const state: AccountLinkState = { accountId: id };
+    navigate(accountPath({ id, accountNumber: accountNumbers.get(id) }), { state });
+  };
 
   const highlighted = useMemo(() => {
     if (!hovered) return null;
@@ -154,10 +162,10 @@ export function NetworkGraph({ network }: { network: AccountNetwork }) {
                 className={cn('transition-opacity', dim && 'opacity-30', clickable && 'cursor-pointer')}
                 onMouseEnter={() => setHovered(node.id)}
                 onMouseLeave={() => setHovered(null)}
-                onClick={clickable ? () => navigate(`/analyst/accounts/${node.id}`) : undefined}
+                onClick={clickable ? () => openAccount(node.id) : undefined}
               >
                 <title>
-                  {`${node.type}: ${nodeLabel(node)}${node.risk !== null && node.risk !== undefined ? ` (risk ${node.risk.toFixed(2)})` : ''}`}
+                  {`${node.type}: ${label(node)}${node.risk !== null && node.risk !== undefined ? ` (risk ${node.risk.toFixed(2)})` : ''}`}
                 </title>
                 {node.type === 'ACCOUNT' ? (
                   <>
@@ -186,7 +194,7 @@ export function NetworkGraph({ network }: { network: AccountNetwork }) {
                   </>
                 )}
                 <text y={size + 14} textAnchor="middle" className={cn('fill-foreground text-[10px]', center && 'font-semibold')}>
-                  {center ? 'Under review' : truncate(nodeLabel(node))}
+                  {center ? 'Under review' : truncate(label(node))}
                 </text>
               </g>
             );
@@ -217,9 +225,9 @@ export function NetworkGraph({ network }: { network: AccountNetwork }) {
                 type="button"
                 className="min-w-0 truncate text-left font-medium text-primary hover:underline disabled:text-foreground disabled:no-underline"
                 disabled={!isUuid(node.id)}
-                onClick={() => navigate(`/analyst/accounts/${node.id}`)}
+                onClick={() => openAccount(node.id)}
               >
-                {nodeLabel(node)}
+                {label(node)}
               </button>
               <RiskBadge score={node.risk} compact />
             </li>

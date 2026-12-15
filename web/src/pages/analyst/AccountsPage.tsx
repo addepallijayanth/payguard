@@ -10,14 +10,14 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { IdText } from '@/components/shared/CopyButton';
+import { CopyButton } from '@/components/shared/CopyButton';
 import { DataTable, Pagination, type Column } from '@/components/shared/DataTable';
 import { MoneyText } from '@/components/shared/MoneyText';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { EmptyState } from '@/components/shared/states';
 import { useDebouncedValue } from '@/hooks/useDocumentTitle';
 import { mccLabel } from '@/lib/labels';
-import { isAccountNumber, isUuid, normalizeAccountNumber } from '@/lib/utils';
+import { accountPath, isAccountNumber, isUuid, normalizeAccountNumber, type AccountLinkState } from '@/lib/utils';
 
 const ALL = 'ALL';
 const TYPES = ['CUSTOMER', 'MERCHANT', 'SYSTEM'];
@@ -78,10 +78,17 @@ export default function AccountsPage() {
     placeholderData: keepPreviousData,
   });
 
+  // Enter on an exact account number (or an internal id) opens that account directly.
+  const target = draft.trim();
+  const canOpen = isAccountNumber(target) || isUuid(target);
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
-    const value = draft.trim();
-    if (isUuid(value)) navigate(`/analyst/accounts/${value}`);
+    if (canOpen) navigate(`/analyst/accounts/${isUuid(target) ? target : normalizeAccountNumber(target)}`);
+  };
+
+  const openAccount = (a: AccountResponse) => {
+    const state: AccountLinkState = { accountId: a.id };
+    navigate(accountPath(a), { state });
   };
 
   const columns: Column<AccountResponse>[] = [
@@ -89,10 +96,10 @@ export default function AccountsPage() {
       id: 'id',
       header: 'Account',
       cell: (a) => (
-        <div className="min-w-0">
-          <span className="block font-mono text-xs font-medium whitespace-nowrap">{a.accountNumber}</span>
-          <IdText id={a.id} />
-        </div>
+        <span className="inline-flex items-center gap-0.5 font-mono text-xs font-medium whitespace-nowrap">
+          {a.accountNumber}
+          {a.accountNumber ? <CopyButton value={a.accountNumber} label="Copy account number" /> : null}
+        </span>
       ),
     },
     {
@@ -157,9 +164,9 @@ export default function AccountsPage() {
             <Input
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder="Owner id (sanidhya-s), account number (PG-000-01-IN) or account ID"
+              placeholder="Owner id (sanidhya-s) or account number (PG-000-01-IN)"
               className="pl-9"
-              aria-label="Search by owner id, account number or account id"
+              aria-label="Search by owner id or account number"
             />
           </div>
           <Select value={type} onValueChange={(v) => update({ type: v })}>
@@ -175,7 +182,7 @@ export default function AccountsPage() {
               ))}
             </SelectContent>
           </Select>
-          {isUuid(draft.trim()) ? (
+          {canOpen ? (
             <Button type="submit" size="sm">
               Open account
             </Button>
@@ -201,7 +208,7 @@ export default function AccountsPage() {
           isLoading={accounts.isLoading}
           error={accounts.error}
           onRetry={() => void accounts.refetch()}
-          onRowClick={(a) => navigate(`/analyst/accounts/${a.id}`)}
+          onRowClick={openAccount}
           rowLabel={(a) => `Account of ${a.ownerName ?? a.ownerId}`}
           caption="Accounts"
           empty={<EmptyState icon={Landmark} title="No accounts found" description="Try another owner id, account number or type." compact />}

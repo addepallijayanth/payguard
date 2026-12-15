@@ -161,6 +161,8 @@ Every account has a UUID (used in APIs and events) and a human **account number*
 `PG-000-NN-IN` / `PG-000-NN-US` for customers, `PGM-000-NN-IN` / `PGM-000-NN-US` for merchants and `PGS-000-01-IN` /
 `PGS-000-01-US` for the system funding accounts. The UUID ends in `NN` for INR and in `1NN` for USD, so
 `PG-000-02-IN` is `a1000000-0000-4000-8000-000000000002` and `PG-000-02-US` is `…-000000000102`.
+The UUID is an internal key: the web app only shows account numbers (including in its addresses, e.g.
+`/analyst/accounts/PG-000-02-IN`) and swaps them for UUIDs when it calls the APIs.
 
 | Account ID | Account number | Owner | Type | Currency | Opening balance |
 |---|---|---|---|---|---|

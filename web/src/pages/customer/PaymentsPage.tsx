@@ -27,19 +27,26 @@ export default function PaymentsPage() {
   const page = Math.max(0, Number(params.get('page') ?? 0) || 0);
   const size = Number(params.get('size') ?? 20) || 20;
   const status = (params.get('status') ?? ALL) as PaymentStatus | typeof ALL;
-  const accountId = params.get('account') ?? ALL;
+  // The address carries the account number (?account=PG-000-01-IN); the payments API filters by the internal id.
+  const accountParam = params.get('account')?.trim() ?? '';
+  const selectedAccount = accountParam
+    ? accounts.data?.find((a) => a.accountNumber === accountParam.toUpperCase() || a.id === accountParam)
+    : undefined;
+  const accountFilter = selectedAccount ? selectedAccount.accountNumber || selectedAccount.id : ALL;
+  const waitingForAccounts = accountParam !== '' && accounts.isLoading;
 
   const query: PaymentListParams = {
     page,
     size,
     status: status === ALL ? undefined : status,
-    accountId: accountId === ALL ? undefined : accountId,
+    accountId: selectedAccount?.id,
   };
 
   const payments = useQuery({
     queryKey: queryKeys.payments.list(query),
     queryFn: ({ signal }) => listPayments(query, signal),
     placeholderData: keepPreviousData,
+    enabled: !waitingForAccounts,
   });
 
   const update = (changes: Record<string, string | null>) => {
@@ -52,7 +59,7 @@ export default function PaymentsPage() {
     setParams(next, { replace: true });
   };
 
-  const filtered = status !== ALL || accountId !== ALL;
+  const filtered = status !== ALL || accountFilter !== ALL;
 
   const columns: Column<PaymentResponse>[] = [
     {
@@ -117,14 +124,14 @@ export default function PaymentsPage() {
 
       <Card className="gap-0 overflow-hidden">
         <div className="flex flex-col gap-3 border-b p-4 sm:flex-row sm:items-center">
-          <Select value={accountId} onValueChange={(v) => update({ account: v })}>
+          <Select value={accountFilter} onValueChange={(v) => update({ account: v })}>
             <SelectTrigger className="sm:w-64" aria-label="Filter by account">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={ALL}>All accounts</SelectItem>
               {(accounts.data ?? []).map((a) => (
-                <SelectItem key={a.id} value={a.id}>
+                <SelectItem key={a.id} value={a.accountNumber || a.id}>
                   {a.currency} {accountRef(a)}
                 </SelectItem>
               ))}
@@ -154,7 +161,7 @@ export default function PaymentsPage() {
           columns={columns}
           rows={payments.data?.content}
           getRowId={(p) => p.id}
-          isLoading={payments.isLoading}
+          isLoading={payments.isLoading || waitingForAccounts}
           error={payments.error}
           onRetry={() => void payments.refetch()}
           onRowClick={(p) => navigate(`/app/payments/${p.id}`)}

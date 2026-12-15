@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -30,26 +30,42 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/misc';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { RiskBadge, StatusBadge } from '@/components/shared/badges';
-import { CopyButton, IdText } from '@/components/shared/CopyButton';
+import { CopyButton } from '@/components/shared/CopyButton';
 import { DataTable, Pagination, type Column } from '@/components/shared/DataTable';
 import { KpiCard } from '@/components/shared/KpiCard';
 import { MoneyText } from '@/components/shared/MoneyText';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { EmptyState, ErrorState } from '@/components/shared/states';
+import { useAccountByNumber } from '@/hooks/queries';
 import { formatDateTime, humanize, shortId } from '@/lib/format';
 import { mccLabel } from '@/lib/labels';
 import { amountPattern, canonicalAmount, currencyName, formatMoney, normalizeAmountInput, parseAmountToMinor } from '@/lib/money';
-import { cn } from '@/lib/utils';
+import { accountIdFromState, cn, isAccountNumber, type AccountLinkState } from '@/lib/utils';
 
 export default function AccountDetailPage() {
-  const { accountId = '' } = useParams();
+  // The address normally holds the account number (PG-000-01-IN); the APIs need the internal id, which
+  // comes from the link's router state and/or the number lookup. An id in the address still works.
+  const { accountId: ref = '' } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const byNumber = isAccountNumber(ref);
+  const lookup = useAccountByNumber(ref, byNumber);
+  const accountId = byNumber ? (lookup.data?.id ?? accountIdFromState(location.state) ?? '') : ref;
   const account = useQuery({
     queryKey: queryKeys.accounts.detail(accountId),
     queryFn: ({ signal }) => getAccount(accountId, signal),
     enabled: accountId !== '',
   });
 
-  if (account.isLoading) {
+  // Show the account number in the address bar, not the id (or a lower-case number).
+  const canonical = account.data?.accountNumber;
+  useEffect(() => {
+    if (!canonical || canonical === ref) return;
+    const state: AccountLinkState = { accountId };
+    navigate({ pathname: `/analyst/accounts/${canonical}`, search: location.search }, { replace: true, state });
+  }, [canonical, ref, accountId, location.search, navigate]);
+
+  if (account.isLoading || (accountId === '' && lookup.isLoading)) {
     return (
       <>
         <PageHeader title="Account" back={{ to: '/analyst/accounts', label: 'Accounts' }} />
@@ -63,11 +79,16 @@ export default function AccountDetailPage() {
     );
   }
   if (account.error || !account.data) {
+    const unresolved = accountId === '';
     return (
       <>
         <PageHeader title="Account" back={{ to: '/analyst/accounts', label: 'Accounts' }} />
         <Card>
-          <ErrorState error={account.error} title="We couldn't load this account" onRetry={() => void account.refetch()} />
+          <ErrorState
+            error={unresolved ? lookup.error : account.error}
+            title="We couldn't load this account"
+            onRetry={() => void (unresolved ? lookup.refetch() : account.refetch())}
+          />
         </Card>
       </>
     );
@@ -124,8 +145,7 @@ function AccountDetail({ account }: { account: AccountResponse }) {
               </>
             ) : null}
             @{account.ownerId}
-            {account.email ? <> · {account.email}</> : null} · <IdText id={account.id} /> · opened{' '}
-            {formatDateTime(account.createdAt)}
+            {account.email ? <> · {account.email}</> : null} · opened {formatDateTime(account.createdAt)}
           </span>
         }
         actions={

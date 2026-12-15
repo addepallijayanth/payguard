@@ -32,6 +32,8 @@ README; passwords are never stored in this app.
 
 Accounts have human account numbers: `PG-000-01-IN` / `PG-000-01-US` for customers and `PGM-000-01-IN` for merchants.
 On **Send money**, the *Account number* tab looks a payee up by number (any case) and shows a masked name to confirm.
+The app never shows the internal account UUID: screens, links and addresses (`/analyst/accounts/PG-000-01-IN`,
+`/app/send?from=PG-000-01-US`) use the account number, which is swapped for the UUID only in API calls.
 
 | Script | Purpose |
 |---|---|

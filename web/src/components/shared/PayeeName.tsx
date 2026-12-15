@@ -1,9 +1,10 @@
+import { Link } from 'react-router';
 import { Store, User } from 'lucide-react';
 import { Skeleton } from '@/components/ui/misc';
 import { usePayeeName, usePublicAccount } from '@/hooks/queries';
 import { accountRef, maskAccountId } from '@/lib/format';
 import { mccLabel } from '@/lib/labels';
-import { cn } from '@/lib/utils';
+import { accountPath, cn, type AccountLinkState } from '@/lib/utils';
 
 interface PayeeNameProps {
   accountId: string;
@@ -17,6 +18,18 @@ interface PayeeNameProps {
 export function AccountNumberText({ accountId }: { accountId: string }) {
   const account = usePublicAccount(accountId);
   return <>{accountRef(account.data ?? { id: accountId })}</>;
+}
+
+/** Staff link to an account page, labelled and addressed by the account number instead of the internal id. */
+export function AccountLink({ accountId, className }: { accountId: string; className?: string }) {
+  const account = usePublicAccount(accountId);
+  const ref = account.data ?? { id: accountId };
+  const state: AccountLinkState = { accountId };
+  return (
+    <Link to={accountPath(ref)} state={state} className={cn('font-mono text-xs text-primary hover:underline', className)}>
+      {accountRef(ref)}
+    </Link>
+  );
 }
 
 /** Resolves an account id to a friendly payee name with a merchant/person icon. */

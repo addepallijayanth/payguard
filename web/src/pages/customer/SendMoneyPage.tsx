@@ -173,13 +173,14 @@ export default function SendMoneyPage() {
   const fromAccount = ownAccounts.find((a) => a.id === values.fromAccountId);
   const currency = fromAccount?.currency;
 
-  // Pick the source account once accounts load: ?from=<id>, else the first active INR account.
+  // Pick the source account once accounts load: ?from=<account number> (an internal id also works),
+  // else the first active INR account.
   useEffect(() => {
     if (ownAccounts.length === 0 || getValues('fromAccountId')) return;
-    const requested = searchParams.get('from');
+    const requested = searchParams.get('from')?.trim() ?? '';
     const active = ownAccounts.filter((a) => a.status === 'ACTIVE');
     const initial =
-      ownAccounts.find((a) => a.id === requested) ??
+      (requested ? ownAccounts.find((a) => a.accountNumber === requested.toUpperCase() || a.id === requested) : undefined) ??
       active.find((a) => a.currency === 'INR') ??
       active[0] ??
       ownAccounts[0];
