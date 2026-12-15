@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ArrowUpRight, CircleCheck, CircleX, Network, ScrollText, ShieldX, UserCheck } from 'lucide-react';
+import { ArrowUpRight, CircleCheck, CircleX, Network, ScrollText, ShieldX } from 'lucide-react';
 import { getAccount } from '@/api/accounts';
 import { isApiError } from '@/api/client';
 import { assignCase, getCase, getCaseAudit } from '@/api/cases';
@@ -23,6 +23,7 @@ import { DetailItem, SlaChip, TimeAgo } from '@/components/shared/misc';
 import { MoneyText } from '@/components/shared/MoneyText';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { AccountLink, PayeeName } from '@/components/shared/PayeeName';
+import { AssignMenu } from '@/components/shared/AssignMenu';
 import { ReasonBars, RiskGauge, RulesList } from '@/components/shared/risk';
 import { CardSkeleton, EmptyState, ErrorState } from '@/components/shared/states';
 import { AuditTrail } from '@/features/cases/AuditTrail';
@@ -89,12 +90,12 @@ function CaseDetail({ caseItem }: { caseItem: CaseResponse }) {
   });
 
   const assign = useMutation({
-    mutationFn: () => assignCase(caseItem.id),
-    onSuccess: (updated) => {
+    mutationFn: (assignee: string) => assignCase(caseItem.id, assignee),
+    onSuccess: (updated, assignee) => {
       queryClient.setQueryData(queryKeys.cases.detail(caseItem.id), updated);
       void queryClient.invalidateQueries({ queryKey: queryKeys.cases.lists() });
       void queryClient.invalidateQueries({ queryKey: queryKeys.cases.audit(caseItem.id) });
-      toast.success('Case assigned to you');
+      toast.success(assignee === user.username ? 'Case assigned to you' : `Case assigned to @${assignee}`);
     },
     onError: (error) => {
       if (isApiError(error) && error.status === 409) {
@@ -143,11 +144,12 @@ function CaseDetail({ caseItem }: { caseItem: CaseResponse }) {
         actions={
           resolved ? null : (
             <>
-              {!mine ? (
-                <Button variant="outline" onClick={() => assign.mutate()} loading={assign.isPending}>
-                  <UserCheck aria-hidden="true" /> Assign to me
-                </Button>
-              ) : null}
+              <AssignMenu
+                currentUser={user.username}
+                assignedTo={caseItem.assignedTo}
+                onAssign={(assignee) => assign.mutate(assignee)}
+                loading={assign.isPending}
+              />
               <Button variant="destructive" onClick={() => setDialog('decline')}>
                 <ShieldX aria-hidden="true" /> Decline
               </Button>
