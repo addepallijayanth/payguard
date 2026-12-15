@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Inbox, UserCheck, X } from 'lucide-react';
+import { Inbox, X } from 'lucide-react';
 import { isApiError } from '@/api/client';
 import { assignCase, listCases } from '@/api/cases';
 import { queryKeys } from '@/api/queryKeys';
@@ -13,6 +13,7 @@ import { Card } from '@/components/ui/card';
 import { Avatar, AvatarFallback } from '@/components/ui/misc';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { CaseStatusBadge, PriorityBadge, RiskBadge } from '@/components/shared/badges';
+import { AssignMenu } from '@/components/shared/AssignMenu';
 import { DataTable, Pagination, type Column } from '@/components/shared/DataTable';
 import { SlaChip, TimeAgo } from '@/components/shared/misc';
 import { MoneyText } from '@/components/shared/MoneyText';
@@ -63,9 +64,9 @@ export default function CasesPage() {
   });
 
   const assign = useMutation({
-    mutationFn: (caseId: string) => assignCase(caseId),
-    onSuccess: (updated) => {
-      toast.success(`Case ${shortId(updated.id)} assigned to you`);
+    mutationFn: ({ caseId, assignee }: { caseId: string; assignee: string }) => assignCase(caseId, assignee),
+    onSuccess: (updated, { assignee }) => {
+      toast.success(`Case ${shortId(updated.id)} assigned to ${assignee === user.username ? 'you' : `@${assignee}`}`);
       void queryClient.invalidateQueries({ queryKey: queryKeys.cases.all });
     },
     onError: (error) => {
@@ -182,19 +183,14 @@ export default function CasesPage() {
       header: <span className="sr-only">Actions</span>,
       align: 'right',
       cell: (c) =>
-        c.status !== 'RESOLVED' && c.assignedTo !== user.username ? (
-          <Button
-            variant="outline"
+        c.status !== 'RESOLVED' ? (
+          <AssignMenu
             size="sm"
-            loading={assign.isPending && assign.variables === c.id}
-            onClick={(event) => {
-              event.stopPropagation();
-              assign.mutate(c.id);
-            }}
-          >
-            <UserCheck aria-hidden="true" />
-            Assign to me
-          </Button>
+            currentUser={user.username}
+            assignedTo={c.assignedTo}
+            loading={assign.isPending && assign.variables?.caseId === c.id}
+            onAssign={(assignee) => assign.mutate({ caseId: c.id, assignee })}
+          />
         ) : null,
     },
   ];
