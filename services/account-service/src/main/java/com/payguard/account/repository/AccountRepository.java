@@ -15,6 +15,8 @@ public interface AccountRepository extends JpaRepository<Account, UUID> {
 
     List<Account> findByOwnerIdOrderByCreatedAtAsc(String ownerId);
 
+    Optional<Account> findByAccountNumber(String accountNumber);
+
     List<Account> findByTypeOrderByOwnerNameAsc(AccountType type);
 
     Page<Account> findByOwnerId(String ownerId, Pageable pageable);

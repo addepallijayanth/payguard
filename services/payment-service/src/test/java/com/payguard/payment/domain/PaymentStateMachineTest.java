@@ -14,7 +14,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 class PaymentStateMachineTest {
 
     private static Payment newPayment() {
-        return Payment.initiate(UUID.randomUUID(), "alice", UUID.randomUUID(), UUID.randomUUID(), 125_050L, "INR",
+        return Payment.initiate(UUID.randomUUID(), "sanidhya-s", UUID.randomUUID(), UUID.randomUUID(), 125_050L, "INR",
                 "Groceries", "WEB", "dev-1", "10.0.0.1", "IN", "5411", Instant.now().plusSeconds(30));
     }
 

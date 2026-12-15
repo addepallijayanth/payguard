@@ -33,8 +33,8 @@ phase "Ledger reconciliation (GET /api/ledger/integrity)"
 check_ledger
 
 phase "Audit hash chain (GET /api/audit/verify)"
-token="$(get_token admin)"
-[ -n "$token" ] || die "admin login failed (is Keycloak up at ${KEYCLOAK_URL}?)"
+token="$(get_token "$ADMIN_USER")"
+[ -n "$token" ] || die "admin login failed for ${ADMIN_USER} (is Keycloak up at ${KEYCLOAK_URL}?)"
 audit="$(api_get "$token" /api/audit/verify)"
 printf '%s\n' "${audit:-<no response>}"
 AUDIT_OK=false

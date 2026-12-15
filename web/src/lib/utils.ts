@@ -23,3 +23,15 @@ export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0
 export function isUuid(value: string | null | undefined): value is string {
   return typeof value === 'string' && UUID_PATTERN.test(value.trim());
 }
+
+/** Human account numbers: PG-000-01-IN (customers), PGM-000-01-IN (merchants), PGS-000-01-IN (system). */
+export const ACCOUNT_NUMBER_PATTERN = /^PG[MS]?-\d{3}-\d{2}-[A-Z]{2}$/i;
+
+export function isAccountNumber(value: string | null | undefined): value is string {
+  return typeof value === 'string' && ACCOUNT_NUMBER_PATTERN.test(value.trim());
+}
+
+/** Account numbers are stored upper case; accept any case and surrounding spaces. */
+export function normalizeAccountNumber(value: string): string {
+  return value.trim().toUpperCase();
+}

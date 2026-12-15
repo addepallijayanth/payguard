@@ -8,12 +8,14 @@ import {
   type SendMoneyFormValues,
 } from './sendMoneySchema';
 
-const ALICE_INR = 'a1000000-0000-4000-8000-000000000001';
-const ALICE_USD = 'a1000000-0000-4000-8000-000000000101';
-const FRESH_MART = 'b1000000-0000-4000-8000-000000000001';
-const GLOBAL_SAAS = 'b1000000-0000-4000-8000-000000000011';
+// Seed accounts (V2__seed_demo_data.sql): Sanidhya Sharma's PG-000-01-IN / PG-000-01-US, Swiggy Instamart
+// PGM-000-01-IN and Microsoft Store's USD account PGM-000-11-US.
+const SANIDHYA_INR = 'a1000000-0000-4000-8000-000000000001';
+const SANIDHYA_USD = 'a1000000-0000-4000-8000-000000000101';
+const SWIGGY_INSTAMART = 'b1000000-0000-4000-8000-000000000001';
+const MICROSOFT_STORE_USD = 'b1000000-0000-4000-8000-000000000111';
 
-const CURRENCIES: Record<string, string> = { [ALICE_INR]: 'INR', [ALICE_USD]: 'USD' };
+const CURRENCIES: Record<string, string> = { [SANIDHYA_INR]: 'INR', [SANIDHYA_USD]: 'USD' };
 
 function schemaWith(payee: PayeeSnapshot | null = null) {
   return createSendMoneySchema(() => ({ accountCurrency: (id) => CURRENCIES[id], payee }));
@@ -21,8 +23,8 @@ function schemaWith(payee: PayeeSnapshot | null = null) {
 
 const valid: SendMoneyFormValues = {
   ...EMPTY_SEND_MONEY,
-  fromAccountId: ALICE_INR,
-  toAccountId: FRESH_MART,
+  fromAccountId: SANIDHYA_INR,
+  toAccountId: SWIGGY_INSTAMART,
   amount: '1250.50',
   description: 'Groceries',
 };
@@ -40,7 +42,7 @@ function errorsOf(values: SendMoneyFormValues, payee: PayeeSnapshot | null = nul
 
 describe('send money validation', () => {
   it('accepts a valid INR payment to a merchant', () => {
-    expect(errorsOf(valid, { id: FRESH_MART, currency: 'INR', status: 'ACTIVE' })).toEqual({});
+    expect(errorsOf(valid, { id: SWIGGY_INSTAMART, currency: 'INR', status: 'ACTIVE' })).toEqual({});
   });
 
   it('requires a source account, a payee and an amount', () => {
@@ -67,24 +69,24 @@ describe('send money validation', () => {
   });
 
   it('rejects paying the account you are paying from', () => {
-    expect(errorsOf({ ...valid, toAccountId: ALICE_INR }).toAccountId).toMatch(/cannot pay the account/i);
+    expect(errorsOf({ ...valid, toAccountId: SANIDHYA_INR }).toAccountId).toMatch(/cannot pay the account/i);
   });
 
   it('rejects a payee that holds another currency (no FX)', () => {
-    const errors = errorsOf({ ...valid, toAccountId: GLOBAL_SAAS }, { id: GLOBAL_SAAS, currency: 'USD', status: 'ACTIVE' });
+    const errors = errorsOf({ ...valid, toAccountId: MICROSOFT_STORE_USD }, { id: MICROSOFT_STORE_USD, currency: 'USD', status: 'ACTIVE' });
     expect(errors.toAccountId).toMatch(/holds USD/);
   });
 
   it('accepts the same payee when paying from an account in its currency', () => {
     const errors = errorsOf(
-      { ...valid, fromAccountId: ALICE_USD, toAccountId: GLOBAL_SAAS, amount: '49.99' },
-      { id: GLOBAL_SAAS, currency: 'USD', status: 'ACTIVE' },
+      { ...valid, fromAccountId: SANIDHYA_USD, toAccountId: MICROSOFT_STORE_USD, amount: '49.99' },
+      { id: MICROSOFT_STORE_USD, currency: 'USD', status: 'ACTIVE' },
     );
     expect(errors).toEqual({});
   });
 
   it('rejects inactive payees', () => {
-    expect(errorsOf(valid, { id: FRESH_MART, currency: 'INR', status: 'FROZEN' }).toAccountId).toMatch(/not active/i);
+    expect(errorsOf(valid, { id: SWIGGY_INSTAMART, currency: 'INR', status: 'FROZEN' }).toAccountId).toMatch(/not active/i);
   });
 
   it('validates the optional demo device context', () => {
@@ -116,8 +118,8 @@ describe('toCreatePaymentRequest', () => {
       'INR',
     );
     expect(request).toEqual({
-      fromAccountId: ALICE_INR,
-      toAccountId: FRESH_MART,
+      fromAccountId: SANIDHYA_INR,
+      toAccountId: SWIGGY_INSTAMART,
       amount: '250000.50',
       currency: 'INR',
       channel: 'MOBILE',

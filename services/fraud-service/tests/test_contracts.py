@@ -8,7 +8,7 @@ from app.kafka.envelope import TOPIC_RISK_EVENTS
 from app.kafka.handlers import RiskCommandHandler
 from app.schemas import CaseResolved, EventEnvelope, PaymentStatusChanged, ScoreRisk
 from factories import (
-    BOB_INR,
+    AJIT_INR,
     RecordingProducer,
     assert_valid,
     build_scoring_stack,
@@ -65,7 +65,7 @@ async def test_declined_and_reviewed_payloads_match_the_contract(redis: Any) -> 
     handler = RiskCommandHandler(build_scoring_stack(redis).scoring, producer)
     await handler(EventEnvelope.model_validate(envelope("ScoreRisk", score_risk_payload(country="KP"))))
     # A different payer: a KP payment followed by an IN one on the same account is impossible travel.
-    high_value = score_risk_payload(amountMinor=60_000_000, fromAccountId=BOB_INR, customerId="bob")
+    high_value = score_risk_payload(amountMinor=60_000_000, fromAccountId=AJIT_INR, customerId="ajit-m")
     await handler(EventEnvelope.model_validate(envelope("ScoreRisk", high_value)))
     payloads = [json.loads(sent.value or b"{}")["payload"] for sent in producer.sent]
     for payload in payloads:

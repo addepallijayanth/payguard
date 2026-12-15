@@ -138,43 +138,69 @@ web (nginx container): `KEYCLOAK_URL` (`http://localhost:8180`), `KEYCLOAK_REALM
 
 All three clients add audience `payguard-api` to access tokens. Access tokens live 15 minutes.
 
-Users (demo passwords are in the realm file and the README, never in code):
+Users (local demo values, listed in the realm file and the README). Usernames are first name + `-` + surname initial
+and passwords first name + `123!` (`sanidhya-s` / `Sanidhya123!`; `priyanka-s` uses `Priya123!`). Keycloak stores
+usernames in lower case, so sign-in is case-insensitive (`Sanidhya-S` works), and the email works as the username too.
+Every email is `first.last@payguard.com`.
 
-| Username | Roles | Notes |
-|---|---|---|
-| `alice`, `bob`, `carol` | CUSTOMER | Demo customers with funded accounts |
-| `cust01` … `cust20` | CUSTOMER | Used by the traffic simulator |
-| `analyst` | ANALYST | Fraud analyst |
-| `admin` | ADMIN, ANALYST | Platform admin |
+| Username | Name | Roles | Notes |
+|---|---|---|---|
+| `jayanth-a` | Jayanth Addepalli (`jayanth.a@payguard.com`) | ADMIN, ANALYST | Platform admin |
+| `priyanka-s` | Priyanka Sharma | ANALYST | Fraud analyst |
+| `deepika-p` | Deepika Pilli | ANALYST | Fraud analyst |
+| `sanidhya-s`, `ajit-m`, `jyesta-v`, `aakash-d`, `parth-n` | Sanidhya Sharma, Ajit Mane, Jyesta Vardhan, Aakash Das, Parth Negi | CUSTOMER | Main demo customers, each with an INR and a USD account; the simulator leaves them alone |
+| `rohan-k` … `bhavana-r` (30 users) | Indian names, see the realm file | CUSTOMER | Used by the traffic simulator, k6 and the chaos scripts |
+
+Merchants are accounts, not users: they have no login and only receive money.
 
 ---
 
 ## 5. Seed data (Flyway in account-service; deterministic IDs)
 
-| Account ID | Owner | Type | Currency | Opening balance |
-|---|---|---|---|---|
-| `f0000000-0000-4000-8000-000000000001` | `system` | SYSTEM (funding, may go negative) | INR | − total INR deposits |
-| `f0000000-0000-4000-8000-000000000002` | `system` | SYSTEM | USD | − total USD deposits |
-| `a1000000-0000-4000-8000-000000000001` | `alice` | CUSTOMER | INR | ₹2,50,000.00 |
-| `a1000000-0000-4000-8000-000000000101` | `alice` | CUSTOMER | USD | $5,000.00 |
-| `a1000000-0000-4000-8000-000000000002` | `bob` | CUSTOMER | INR | ₹1,00,000.00 |
-| `a1000000-0000-4000-8000-000000000003` | `carol` | CUSTOMER | INR | ₹50,000.00 |
-| `a2000000-0000-4000-8000-0000000000NN` (NN = 01..20) | `custNN` | CUSTOMER | INR | ₹(20,000 + NN × 7,500) |
-| `b1000000-0000-4000-8000-000000000001` | `merchant-freshmart` | MERCHANT 5411 Fresh Mart Grocery | INR | 0 |
-| `b1000000-0000-4000-8000-000000000002` | `merchant-chai` | MERCHANT 5814 Café Chai Point | INR | 0 |
-| `b1000000-0000-4000-8000-000000000003` | `merchant-utilities` | MERCHANT 4900 City Power & Utilities | INR | 0 |
-| `b1000000-0000-4000-8000-000000000004` | `merchant-streamflix` | MERCHANT 4899 StreamFlix Media | INR | 0 |
-| `b1000000-0000-4000-8000-000000000005` | `merchant-electronics` | MERCHANT 5732 Metro Electronics | INR | 0 |
-| `b1000000-0000-4000-8000-000000000006` | `merchant-skywings` | MERCHANT 4511 SkyWings Airlines | INR | 0 |
-| `b1000000-0000-4000-8000-000000000007` | `merchant-jewels` | MERCHANT 5944 Royal Jewels | INR | 0 |
-| `b1000000-0000-4000-8000-000000000008` | `merchant-giftcards` | MERCHANT 5815 GiftCard Hub | INR | 0 |
-| `b1000000-0000-4000-8000-000000000009` | `merchant-quickbet` | MERCHANT 7995 QuickBet Gaming | INR | 0 |
-| `b1000000-0000-4000-8000-000000000010` | `merchant-coinx` | MERCHANT 6051 CoinXchange Crypto | INR | 0 |
-| `b1000000-0000-4000-8000-000000000011` | `merchant-globalsaas` | MERCHANT 5734 Global SaaS Inc | USD | 0 |
+Every account has a UUID (used in APIs and events) and a human **account number** that mirrors it:
+`PG-000-NN-IN` / `PG-000-NN-US` for customers, `PGM-000-NN-IN` / `PGM-000-NN-US` for merchants and `PGS-000-01-IN` /
+`PGS-000-01-US` for the system funding accounts. The UUID ends in `NN` for INR and in `1NN` for USD, so
+`PG-000-02-IN` is `a1000000-0000-4000-8000-000000000002` and `PG-000-02-US` is `…-000000000102`.
+
+| Account ID | Account number | Owner | Type | Currency | Opening balance |
+|---|---|---|---|---|---|
+| `f0000000-0000-4000-8000-000000000001` | `PGS-000-01-IN` | `system` | SYSTEM (funding, may go negative) | INR | − total INR deposits |
+| `f0000000-0000-4000-8000-000000000002` | `PGS-000-01-US` | `system` | SYSTEM | USD | − total USD deposits |
+| `a1000000-0000-4000-8000-000000000001` | `PG-000-01-IN` | `sanidhya-s` Sanidhya Sharma | CUSTOMER | INR | ₹10,50,000.00 |
+| `a1000000-0000-4000-8000-000000000101` | `PG-000-01-US` | `sanidhya-s` | CUSTOMER | USD | $12,000.00 |
+| `a1000000-0000-4000-8000-000000000002` | `PG-000-02-IN` | `ajit-m` Ajit Mane | CUSTOMER | INR | ₹7,90,000.00 |
+| `a1000000-0000-4000-8000-000000000102` | `PG-000-02-US` | `ajit-m` | CUSTOMER | USD | $15,000.00 |
+| `a1000000-0000-4000-8000-000000000003` | `PG-000-03-IN` | `jyesta-v` Jyesta Vardhan | CUSTOMER | INR | ₹7,00,000.00 |
+| `a1000000-0000-4000-8000-000000000103` | `PG-000-03-US` | `jyesta-v` | CUSTOMER | USD | $18,000.00 |
+| `a1000000-0000-4000-8000-000000000004` | `PG-000-04-IN` | `aakash-d` Aakash Das | CUSTOMER | INR | ₹5,00,000.00 |
+| `a1000000-0000-4000-8000-000000000104` | `PG-000-04-US` | `aakash-d` | CUSTOMER | USD | $25,000.00 |
+| `a1000000-0000-4000-8000-000000000005` | `PG-000-05-IN` | `parth-n` Parth Negi | CUSTOMER | INR | ₹4,00,000.00 |
+| `a1000000-0000-4000-8000-000000000105` | `PG-000-05-US` | `parth-n` | CUSTOMER | USD | $3,000.00 |
+| `a1000000-0000-4000-8000-0000000000NN` (NN = 06..35) | `PG-000-NN-IN` | simulator customers `rohan-k` (06) … `bhavana-r` (35) | CUSTOMER | INR | ₹56,000 to ₹3,10,000 (per customer in the V2 seed) |
+| `a1000000-0000-4000-8000-0000000001NN` (NN = 06, 10, 16, 20, 25, 30) | `PG-000-NN-US` | `rohan-k`, `karthik-s`, `siddharth-r`, `harsh-m`, `neha-k`, `varun-c` | CUSTOMER | USD | $3,500 to $8,000 |
+| `b1000000-0000-4000-8000-000000000001` | `PGM-000-01-IN` | `swiggy-i` | MERCHANT 5411 Swiggy Instamart | INR | 0 |
+| `b1000000-0000-4000-8000-000000000002` | `PGM-000-02-IN` | `zomato` | MERCHANT 5814 Zomato | INR | 0 |
+| `b1000000-0000-4000-8000-000000000003` | `PGM-000-03-IN` | `tata-p` | MERCHANT 4900 Tata Power | INR | 0 |
+| `b1000000-0000-4000-8000-000000000004` | `PGM-000-04-IN` | `jiohotstar` | MERCHANT 4899 JioHotstar | INR | 0 |
+| `b1000000-0000-4000-8000-000000000005` | `PGM-000-05-IN` | `reliance-d` | MERCHANT 5732 Reliance Digital | INR | 0 |
+| `b1000000-0000-4000-8000-000000000006` | `PGM-000-06-IN` | `indigo-a` | MERCHANT 4511 IndiGo Airlines | INR | 0 |
+| `b1000000-0000-4000-8000-000000000007` | `PGM-000-07-IN` | `malabar-d` | MERCHANT 5944 Malabar Diamonds | INR | 0 |
+| `b1000000-0000-4000-8000-000000000008` | `PGM-000-08-IN` | `google-p` | MERCHANT 5815 Google Play | INR | 0 |
+| `b1000000-0000-4000-8000-000000000009` | `PGM-000-09-IN` | `deltin-c` | MERCHANT 7995 Deltin Casino | INR | 0 |
+| `b1000000-0000-4000-8000-000000000010` | `PGM-000-10-IN` | `coindcx` | MERCHANT 6051 CoinDCX | INR | 0 |
+| `b1000000-0000-4000-8000-000000000011` | `PGM-000-11-IN` | `microsoft-s` | MERCHANT 5734 Microsoft Store | INR | 0 |
+| `b1000000-0000-4000-8000-000000000111` | `PGM-000-11-US` | `microsoft-s` | MERCHANT 5734 Microsoft Store | USD | 0 |
+| `b1000000-0000-4000-8000-000000000012` | `PGM-000-12-IN` | `myntra` | MERCHANT 5691 Myntra | INR | 0 |
+| `b1000000-0000-4000-8000-000000000013` | `PGM-000-13-IN` | `sephora` | MERCHANT 5977 Sephora | INR | 0 |
+| `b1000000-0000-4000-8000-000000000113` | `PGM-000-13-US` | `sephora` | MERCHANT 5977 Sephora | USD | 0 |
+| `b1000000-0000-4000-8000-000000000014` | `PGM-000-14-IN` | `tira-b` | MERCHANT 5977 Tira Beauty | INR | 0 |
+| `b1000000-0000-4000-8000-000000000015` | `PGM-000-15-IN` | `airbnb` | MERCHANT 7011 Airbnb | INR | 0 |
+| `b1000000-0000-4000-8000-000000000115` | `PGM-000-15-US` | `airbnb` | MERCHANT 7011 Airbnb | USD | 0 |
 
 Opening balances are posted as balanced DEPOSIT journals from the SYSTEM funding account, so the ledger sums to zero from the first migration.
+Merchants start at 0 and only receive money. Brand names are used for a realistic demo only; PayGuard is not affiliated with them.
 
-Merchant-category risk (fraud-service config): 5411 0.05 · 5814 0.05 · 4900 0.02 · 4899 0.05 · 5734 0.20 · 4511 0.30 · 5732 0.35 · 5944 0.60 · 5815 0.70 · 7995 0.85 · 6051 0.90 · person-to-person (no MCC) 0.15.
+Merchant-category risk (fraud-service config): 5411 0.05 · 5814 0.05 · 4900 0.02 · 4899 0.05 · 5691 0.10 · 5977 0.10 · 5734 0.20 · 7011 0.25 · 4511 0.30 · 5732 0.35 · 5944 0.60 · 5815 0.70 · 7995 0.85 · 6051 0.90 · person-to-person (no MCC) 0.15.
 Home country for all customers: `IN`. Blocked countries: `KP`, `IR`, `SY`, `CU`.
 
 ---
@@ -201,7 +227,7 @@ Home country for all customers: `IN`. Blocked countries: `KP`, `IR`, `SY`, `CU`.
 
 `PaymentResponse`
 ```json
-{ "id": "uuid", "customerId": "alice", "fromAccountId": "uuid", "toAccountId": "uuid",
+{ "id": "uuid", "customerId": "sanidhya-s", "fromAccountId": "uuid", "toAccountId": "uuid",
   "amountMinor": 125050, "amount": "1250.50", "currency": "INR", "description": "Groceries",
   "channel": "WEB", "merchantCategory": "5411", "status": "COMPLETED", "failureReason": null,
   "riskScore": 0.0412, "decision": "APPROVE",
@@ -228,10 +254,11 @@ Replay → `{ "topic": "…", "replayed": 3 }`.
 | Method & path | Roles | Notes |
 |---|---|---|
 | `GET /api/accounts/me` | CUSTOMER | Caller's accounts |
-| `GET /api/accounts?ownerId&type&page&size` | ANALYST, ADMIN | |
-| `GET /api/accounts/merchants` | any authenticated | Payee directory: `[{id, displayName, name, ownerId, type, currency, status, merchantCategory}]` |
+| `GET /api/accounts?ownerId&accountNumber&type&page&size` | ANALYST, ADMIN | `accountNumber` is an exact match (any case) |
+| `GET /api/accounts/merchants` | any authenticated | Payee directory: `[{id, accountNumber, displayName, name, ownerId, type, currency, status, merchantCategory}]` |
 | `GET /api/accounts/{id}` | owner, ANALYST, ADMIN | 404 for non-owners (never reveal existence) |
-| `GET /api/accounts/{id}/public` | any authenticated | Beneficiary lookup: `{id, displayName, type, currency, status, merchantCategory}` (person names masked, e.g. `Bob M.`) |
+| `GET /api/accounts/{id}/public` | any authenticated | Beneficiary lookup: `{id, accountNumber, displayName, type, currency, status, merchantCategory}` (person names masked, e.g. `Ajit M.`; no balances, owner id or email) |
+| `GET /api/accounts/lookup?accountNumber=PG-000-02-IN` | any authenticated | The same masked view, looked up by account number (trimmed, any case); 404 if unknown. Used by the SPA's *Account number* payee tab |
 | `GET /api/accounts/{id}/ledger?page&size` | owner, ANALYST, ADMIN | Ledger entries, newest first |
 | `GET /api/accounts/{id}/holds` | owner, ANALYST, ADMIN | |
 | `POST /api/accounts/{id}/deposit` | ADMIN | `{ "amount": "1000.00", "reference": "top-up" }` → balanced DEPOSIT journal from SYSTEM account |
@@ -242,9 +269,11 @@ Replay → `{ "topic": "…", "replayed": 3 }`.
 
 `AccountResponse`
 ```json
-{ "id": "uuid", "ownerId": "alice", "ownerName": "Alice Sharma", "type": "CUSTOMER", "currency": "INR",
-  "availableMinor": 25000000, "heldMinor": 0, "ledgerBalanceMinor": 25000000,
-  "available": "250000.00", "held": "0.00", "ledgerBalance": "250000.00",
+{ "id": "a1000000-0000-4000-8000-000000000001", "accountNumber": "PG-000-01-IN",
+  "ownerId": "sanidhya-s", "ownerName": "Sanidhya Sharma", "email": "sanidhya.sharma@payguard.com",
+  "type": "CUSTOMER", "currency": "INR",
+  "availableMinor": 105000000, "heldMinor": 0, "ledgerBalanceMinor": 105000000,
+  "available": "1050000.00", "held": "0.00", "ledgerBalance": "1050000.00",
   "status": "ACTIVE", "merchantCategory": null, "createdAt": "…" }
 ```
 `LedgerEntryResponse`: `{ id, journalId, paymentId, journalType, direction: "DEBIT"|"CREDIT", amountMinor, amount, currency, description, createdAt }`.
@@ -257,7 +286,7 @@ Replay → `{ "topic": "…", "replayed": 3 }`.
 | `GET /api/cases?status&priority&assignee&page&size` | ANALYST, ADMIN |
 | `GET /api/cases/{id}` | ANALYST, ADMIN |
 | `GET /api/cases/by-payment/{paymentId}` | ANALYST, ADMIN |
-| `POST /api/cases/{id}/assign` (body optional `{ "assignee": "analyst" }`, default caller) | ANALYST, ADMIN |
+| `POST /api/cases/{id}/assign` (body optional `{ "assignee": "deepika-p" }`, default caller) | ANALYST, ADMIN |
 | `POST /api/cases/{id}/approve` `{ "note": "…" }` | ANALYST, ADMIN |
 | `POST /api/cases/{id}/decline` `{ "note": "…", "confirmedFraud": true }` | ANALYST, ADMIN |
 | `GET /api/cases/{id}/audit` | ANALYST, ADMIN |
@@ -267,7 +296,7 @@ Replay → `{ "topic": "…", "replayed": 3 }`.
 
 `CaseResponse`
 ```json
-{ "id": "uuid", "paymentId": "uuid", "customerId": "cust07", "fromAccountId": "uuid", "toAccountId": "uuid",
+{ "id": "uuid", "paymentId": "uuid", "customerId": "ananya-i", "fromAccountId": "uuid", "toAccountId": "uuid",
   "amountMinor": 4500000, "amount": "45000.00", "currency": "INR", "riskScore": 0.71,
   "reasons": [{ "code": "velocity_1m", "description": "6 payments in the last minute", "contribution": 0.42 }],
   "rulesTriggered": ["VELOCITY_BURST"], "modelVersion": "xgb-…", "openReason": "RISK_REVIEW",

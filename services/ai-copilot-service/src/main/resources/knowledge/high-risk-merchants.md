@@ -12,7 +12,10 @@ are hard to reverse. PayGuard uses a merchant_risk feature derived from the MCC.
 | 5944 | Jewellery | High | Portable value |
 | 5732 | Electronics | Medium | Resellable goods |
 | 4511 | Airlines | Medium | Ticket fraud, resale |
-| 5411 / 5814 / 4900 / 4899 | Groceries, cafes, utilities, streaming | Low | Everyday spend |
+| 7011 | Hotels and stays | Medium | Booked with stolen cards, cancelled for refunds |
+| 5734 | Software and app stores | Medium | Digital, instantly delivered |
+| 5691 / 5977 | Clothing, cosmetics and beauty | Low | Physical goods shipped to an address |
+| 5411 / 5814 / 4900 / 4899 | Groceries, food delivery, utilities, streaming | Low | Everyday spend |
 
 ## Typical indicators
 - First payment of a customer to a very-high-risk category, especially combined with a new device.

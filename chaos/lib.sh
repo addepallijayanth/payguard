@@ -16,12 +16,20 @@ TARGET="${TARGET:-compose}"
 NAMESPACE="${NAMESPACE:-payguard}"
 KUBE_CONTEXT="${KUBE_CONTEXT:-kind-payguard}"
 KAFKA_CLUSTER="${KAFKA_CLUSTER:-payguard-kafka}"
-DEMO_PASSWORD="${PAYGUARD_DEMO_PASSWORD:-PayGuard-2026}" # local demo value from infra/keycloak/payguard-realm.json
-LOAD_USERS="${LOAD_USERS:-20}"          # cust01..custNN send the background payments
-LOAD_RATE="${LOAD_RATE:-1}"             # payments/s in total; 1/s over 20 customers = 3 per customer per minute,
+LOAD_USERS="${LOAD_USERS:-30}"          # the first N (max 30) simulator customers send the background payments
+LOAD_RATE="${LOAD_RATE:-1}"             # payments/s in total; 1/s over 30 customers = 2 per customer per minute,
                                         # below the VELOCITY_BURST rule (> 5/min), so normal traffic is approved
 SETTLE_TIMEOUT="${SETTLE_TIMEOUT:-150}" # seconds to wait for in-flight sagas after the experiment
-MERCHANT_ID="${MERCHANT_ID:-b1000000-0000-4000-8000-000000000001}" # Fresh Mart (MCC 5411, low risk)
+MERCHANT_ID="${MERCHANT_ID:-b1000000-0000-4000-8000-000000000001}" # Swiggy Instamart, PGM-000-01-IN (MCC 5411, low risk)
+ADMIN_USER="${ADMIN_USER:-jayanth-a}"      # ADMIN + ANALYST (ledger reconciliation)
+ANALYST_USER="${ANALYST_USER:-deepika-p}"  # ANALYST (case queue)
+
+# The 30 simulator customers of the realm and seed data: customer N is account PG-000-(N+5)-IN.
+SIM_CUSTOMERS=(
+  rohan-k ananya-i vikram-s meera-n karthik-s sneha-p aditya-v kavya-h rahul-g pooja-j
+  siddharth-r nikita-a manish-t divya-p harsh-m ishita-b kunal-c lakshmi-n mohit-s neha-k
+  omkar-d ritu-b suresh-b tanvi-s varun-c yamini-k gaurav-m shreya-g abhishek-y bhavana-r
+)
 
 CHAOS_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${CHAOS_LIB_DIR}/.." && pwd)"
@@ -98,11 +106,18 @@ compose() { docker compose -f "${REPO_ROOT}/compose.yaml" "$@"; }
 kube() { kubectl --context "$KUBE_CONTEXT" -n "$NAMESPACE" "$@"; }
 
 # ------------------------------------------------------------------------------------------- HTTP helpers
+# demo_password <username>: the realm's password convention, first name + "123!" (rohan-k -> Rohan123!).
+# Local demo values from infra/keycloak/payguard-realm.json, not secrets. bash 3.2 has no ${var^}, hence tr.
+demo_password() {
+  local first="${1%%-*}"
+  printf '%s%s123!' "$(printf '%s' "${first:0:1}" | tr '[:lower:]' '[:upper:]')" "${first:1}"
+}
+
 # get_token <username>: prints an access token (Keycloak password grant, public dev client payguard-cli).
 get_token() {
   curl -sS -m 15 -X POST "${KEYCLOAK_URL}/realms/payguard/protocol/openid-connect/token" \
     -d grant_type=password -d client_id=payguard-cli \
-    --data-urlencode "username=$1" --data-urlencode "password=${DEMO_PASSWORD}" 2> /dev/null \
+    --data-urlencode "username=$1" --data-urlencode "password=$(demo_password "$1")" 2> /dev/null \
     | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p' || true
 }
 
@@ -117,7 +132,7 @@ wait_for_api() {
   local deadline=$((SECONDS + ${1:-180})) token=""
   log "waiting for Keycloak and the gateway..."
   while [ "$SECONDS" -lt "$deadline" ]; do
-    token="$(get_token alice)"
+    token="$(get_token "$(customer_user 1)")"
     if [ -n "$token" ] && curl -sf -m 10 -H "Authorization: Bearer ${token}" "${BASE_URL}/api/accounts/me" > /dev/null 2>&1; then
       ok "API reachable at ${BASE_URL}"
       return 0
@@ -127,8 +142,9 @@ wait_for_api() {
   die "API not reachable at ${BASE_URL} (is the stack up?)"
 }
 
-customer_user() { printf 'cust%02d' "$1"; }
-customer_account() { printf 'a2000000-0000-4000-8000-0000000000%02d' "$1"; }
+# customer_user <n> / customer_account <n>: the n-th simulator customer (1..30) and its INR account UUID.
+customer_user() { printf '%s' "${SIM_CUSTOMERS[$(($1 - 1))]}"; }
+customer_account() { printf 'a1000000-0000-4000-8000-%012d' "$(($1 + 5))"; }
 
 fetch_customer_tokens() {
   local i user token
@@ -138,7 +154,7 @@ fetch_customer_tokens() {
     [ -n "$token" ] || die "login failed for ${user}"
     printf '%s' "$token" > "$WORK_DIR/token_${user}"
   done
-  ok "logged in ${LOAD_USERS} customers (cust01..$(customer_user "$LOAD_USERS"))"
+  ok "logged in ${LOAD_USERS} customers ($(customer_user 1)..$(customer_user "$LOAD_USERS"))"
 }
 
 # ------------------------------------------------------------------------------------------- background load
@@ -243,8 +259,8 @@ verify_payments() {
 # check_ledger: the double-entry reconciliation must be balanced (admin token). Sets LEDGER_OK.
 check_ledger() {
   local token body
-  token="$(get_token admin)"
-  [ -n "$token" ] || die "admin login failed"
+  token="$(get_token "$ADMIN_USER")"
+  [ -n "$token" ] || die "admin login failed (${ADMIN_USER})"
   body="$(api_get "$token" /api/ledger/integrity)"
   [ -n "$body" ] || die "GET /api/ledger/integrity returned nothing"
   if command -v jq > /dev/null 2>&1; then
@@ -264,7 +280,7 @@ check_ledger() {
 # count_cases_with_reason <openReason>: OPEN cases with that reason among the newest 100.
 count_cases_with_reason() {
   local token
-  token="$(get_token analyst)"
+  token="$(get_token "$ANALYST_USER")"
   api_get "$token" "/api/cases?status=OPEN&page=0&size=100" | grep -o "\"openReason\":\"$1\"" | wc -l | tr -d ' ' || true
 }
 

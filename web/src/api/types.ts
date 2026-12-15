@@ -180,8 +180,11 @@ export type AccountStatus = Open<'ACTIVE' | 'FROZEN' | 'CLOSED'>;
 
 export interface AccountResponse {
   id: Uuid;
+  /** Human account number: PG-000-01-IN (customers), PGM-000-01-IN (merchants), PGS-000-01-IN (system). */
+  accountNumber: string;
   ownerId: string;
   ownerName: string | null;
+  email: string | null;
   type: AccountType;
   currency: Currency;
   availableMinor: number;
@@ -195,9 +198,13 @@ export interface AccountResponse {
   createdAt: IsoDateTime;
 }
 
-/** GET /api/accounts/{id}/public — beneficiary lookup with masked person names. */
+/**
+ * GET /api/accounts/{id}/public and GET /api/accounts/lookup?accountNumber= — beneficiary lookup with masked
+ * person names. The account number is included because the payer already has it.
+ */
 export interface PublicAccount {
   id: Uuid;
+  accountNumber: string;
   displayName: string;
   type: AccountType;
   currency: Currency;
@@ -207,6 +214,8 @@ export interface PublicAccount {
 
 export interface AccountListParams extends PageRequest {
   ownerId?: string;
+  /** Exact account number (any case), e.g. PG-000-01-IN. */
+  accountNumber?: string;
   type?: string;
 }
 

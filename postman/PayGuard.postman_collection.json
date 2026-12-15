@@ -14,18 +14,23 @@
         "exec": [
           "// ---- PayGuard token cache: runs before every request ----",
           "// Password grant against Keycloak with the public dev client (payguard-cli). Tokens are cached per user in",
-          "// collection variables (token_<user>, token_<user>_exp) and refreshed 30 s before they expire.",
+          "// collection variables (token_<first name>, token_<first name>_exp) and refreshed 30 s before they expire.",
+          "// Demo users come from infra/keycloak/payguard-realm.json; their passwords follow the realm convention",
+          "// first name + '123!' (sanidhya-s -> Sanidhya123!). Local test values, not secrets.",
           "var kc = pm.variables.get('keycloakUrl');",
           "var realm = pm.variables.get('realm') || 'payguard';",
           "var clientId = pm.variables.get('clientId') || 'payguard-cli';",
-          "var password = pm.variables.get('demoPassword');",
-          "var users = (pm.variables.get('tokenUsers') || 'alice,bob,carol,analyst,admin').split(',');",
-          "if (!kc || !password) {",
-          "    console.warn('Select a PayGuard environment (keycloakUrl and demoPassword are not set).');",
+          "var users = (pm.variables.get('tokenUsers') || 'sanidhya-s,ajit-m,jyesta-v,deepika-p,jayanth-a').split(',');",
+          "if (!kc) {",
+          "    console.warn('Select a PayGuard environment (keycloakUrl is not set).');",
           "} else {",
-          "    users.forEach(function (user) {",
-          "        var token = pm.collectionVariables.get('token_' + user);",
-          "        var exp = Number(pm.collectionVariables.get('token_' + user + '_exp') || '0');",
+          "    users.forEach(function (entry) {",
+          "        var user = entry.trim();",
+          "        var alias = user.split('-')[0];",
+          "        // Priyanka is the one staff exception to the convention (Priya123!).",
+          "        var password = user === 'priyanka-s' ? 'Priya123!' : alias.charAt(0).toUpperCase() + alias.slice(1) + '123!';",
+          "        var token = pm.collectionVariables.get('token_' + alias);",
+          "        var exp = Number(pm.collectionVariables.get('token_' + alias + '_exp') || '0');",
           "        if (token && exp - Date.now() > 30000) { return; }",
           "        pm.sendRequest({",
           "            url: kc + '/realms/' + realm + '/protocol/openid-connect/token',",
@@ -47,8 +52,8 @@
           "                return;",
           "            }",
           "            var body = res.json();",
-          "            pm.collectionVariables.set('token_' + user, body.access_token);",
-          "            pm.collectionVariables.set('token_' + user + '_exp', String(Date.now() + body.expires_in * 1000));",
+          "            pm.collectionVariables.set('token_' + alias, body.access_token);",
+          "            pm.collectionVariables.set('token_' + alias + '_exp', String(Date.now() + body.expires_in * 1000));",
           "        });",
           "    });",
           "}"
@@ -77,24 +82,24 @@
     }
   ],
   "variable": [
-    { "key": "aliceInrAccountId", "value": "a1000000-0000-4000-8000-000000000001" },
-    { "key": "aliceUsdAccountId", "value": "a1000000-0000-4000-8000-000000000101" },
-    { "key": "bobInrAccountId", "value": "a1000000-0000-4000-8000-000000000002" },
-    { "key": "carolInrAccountId", "value": "a1000000-0000-4000-8000-000000000003" },
-    { "key": "merchantFreshmartId", "value": "b1000000-0000-4000-8000-000000000001" },
-    { "key": "merchantChaiId", "value": "b1000000-0000-4000-8000-000000000002" },
-    { "key": "merchantCoinxId", "value": "b1000000-0000-4000-8000-000000000010" },
+    { "key": "sanidhyaInrAccountId", "value": "a1000000-0000-4000-8000-000000000001", "description": "PG-000-01-IN" },
+    { "key": "sanidhyaUsdAccountId", "value": "a1000000-0000-4000-8000-000000000101", "description": "PG-000-01-US" },
+    { "key": "ajitInrAccountId", "value": "a1000000-0000-4000-8000-000000000002", "description": "PG-000-02-IN" },
+    { "key": "jyestaInrAccountId", "value": "a1000000-0000-4000-8000-000000000003", "description": "PG-000-03-IN" },
+    { "key": "merchantSwiggyInstamartId", "value": "b1000000-0000-4000-8000-000000000001", "description": "PGM-000-01-IN, MCC 5411" },
+    { "key": "merchantZomatoId", "value": "b1000000-0000-4000-8000-000000000002", "description": "PGM-000-02-IN, MCC 5814" },
+    { "key": "merchantCoindcxId", "value": "b1000000-0000-4000-8000-000000000010", "description": "PGM-000-10-IN, MCC 6051" },
     { "key": "dltTopic", "value": "payguard.account.events.DLT" },
-    { "key": "token_alice", "value": "" },
-    { "key": "token_alice_exp", "value": "0" },
-    { "key": "token_bob", "value": "" },
-    { "key": "token_bob_exp", "value": "0" },
-    { "key": "token_carol", "value": "" },
-    { "key": "token_carol_exp", "value": "0" },
-    { "key": "token_analyst", "value": "" },
-    { "key": "token_analyst_exp", "value": "0" },
-    { "key": "token_admin", "value": "" },
-    { "key": "token_admin_exp", "value": "0" },
+    { "key": "token_sanidhya", "value": "" },
+    { "key": "token_sanidhya_exp", "value": "0" },
+    { "key": "token_ajit", "value": "" },
+    { "key": "token_ajit_exp", "value": "0" },
+    { "key": "token_jyesta", "value": "" },
+    { "key": "token_jyesta_exp", "value": "0" },
+    { "key": "token_deepika", "value": "" },
+    { "key": "token_deepika_exp", "value": "0" },
+    { "key": "token_jayanth", "value": "" },
+    { "key": "token_jayanth_exp", "value": "0" },
     { "key": "idempotencyKey", "value": "" },
     { "key": "paymentBody", "value": "" },
     { "key": "paymentBodyChanged", "value": "" },
@@ -110,7 +115,7 @@
     { "key": "casePaymentId", "value": "" },
     { "key": "caseId2", "value": "" },
     { "key": "casePaymentId2", "value": "" },
-    { "key": "bobBalanceBefore", "value": "" },
+    { "key": "ajitBalanceBefore", "value": "" },
     { "key": "tamperedToken", "value": "" },
     { "key": "negativeKey", "value": "" },
     { "key": "foreignPaymentBody", "value": "" }
@@ -122,7 +127,7 @@
       "auth": { "type": "noauth" },
       "item": [
         {
-          "name": "Token - alice (password grant)",
+          "name": "Token - Sanidhya-S, customer (password grant)",
           "event": [
             {
               "listen": "test",
@@ -149,12 +154,13 @@
                   "pm.test('audience contains payguard-api', function () {",
                   "    pm.expect([].concat(claims.aud)).to.include('payguard-api');",
                   "});",
-                  "pm.test('principal is alice with realm role CUSTOMER', function () {",
-                  "    pm.expect(claims.preferred_username).to.eql('alice');",
+                  "pm.test('principal is sanidhya-s (Keycloak stores usernames lowercase) with realm role CUSTOMER', function () {",
+                  "    pm.expect(claims.preferred_username).to.eql('sanidhya-s');",
+                  "    pm.expect(claims.email).to.eql('sanidhya.sharma@payguard.com');",
                   "    pm.expect(claims.realm_access.roles).to.include('CUSTOMER');",
                   "});",
-                  "pm.collectionVariables.set('token_alice', body.access_token);",
-                  "pm.collectionVariables.set('token_alice_exp', String(Date.now() + body.expires_in * 1000));"
+                  "pm.collectionVariables.set('token_sanidhya', body.access_token);",
+                  "pm.collectionVariables.set('token_sanidhya_exp', String(Date.now() + body.expires_in * 1000));"
                 ]
               }
             }
@@ -167,8 +173,8 @@
               "urlencoded": [
                 { "key": "grant_type", "value": "password", "type": "text" },
                 { "key": "client_id", "value": "{{clientId}}", "type": "text" },
-                { "key": "username", "value": "alice", "type": "text" },
-                { "key": "password", "value": "{{demoPassword}}", "type": "text" },
+                { "key": "username", "value": "Sanidhya-S", "type": "text" },
+                { "key": "password", "value": "Sanidhya123!", "type": "text" },
                 { "key": "scope", "value": "openid", "type": "text" }
               ]
             },
@@ -178,7 +184,7 @@
           "response": []
         },
         {
-          "name": "Token - analyst (ANALYST role)",
+          "name": "Token - Deepika-P, analyst (ANALYST role)",
           "event": [
             {
               "listen": "test",
@@ -190,13 +196,13 @@
                   "var part = body.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');",
                   "while (part.length % 4) { part += '='; }",
                   "var claims = JSON.parse((typeof atob === 'function') ? atob(part) : CryptoJS.enc.Utf8.stringify(CryptoJS.enc.Base64.parse(part)));",
-                  "pm.test('analyst has ANALYST and not ADMIN', function () {",
-                  "    pm.expect(claims.preferred_username).to.eql('analyst');",
+                  "pm.test('deepika-p has ANALYST and not ADMIN', function () {",
+                  "    pm.expect(claims.preferred_username).to.eql('deepika-p');",
                   "    pm.expect(claims.realm_access.roles).to.include('ANALYST');",
                   "    pm.expect(claims.realm_access.roles).to.not.include('ADMIN');",
                   "});",
-                  "pm.collectionVariables.set('token_analyst', body.access_token);",
-                  "pm.collectionVariables.set('token_analyst_exp', String(Date.now() + body.expires_in * 1000));"
+                  "pm.collectionVariables.set('token_deepika', body.access_token);",
+                  "pm.collectionVariables.set('token_deepika_exp', String(Date.now() + body.expires_in * 1000));"
                 ]
               }
             }
@@ -209,8 +215,8 @@
               "urlencoded": [
                 { "key": "grant_type", "value": "password", "type": "text" },
                 { "key": "client_id", "value": "{{clientId}}", "type": "text" },
-                { "key": "username", "value": "analyst", "type": "text" },
-                { "key": "password", "value": "{{demoPassword}}", "type": "text" },
+                { "key": "username", "value": "deepika-p", "type": "text" },
+                { "key": "password", "value": "Deepika123!", "type": "text" },
                 { "key": "scope", "value": "openid", "type": "text" }
               ]
             },
@@ -219,7 +225,7 @@
           "response": []
         },
         {
-          "name": "Token - admin (ADMIN + ANALYST roles)",
+          "name": "Token - Jayanth-A, admin (ADMIN + ANALYST roles, login by email)",
           "event": [
             {
               "listen": "test",
@@ -231,11 +237,12 @@
                   "var part = body.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');",
                   "while (part.length % 4) { part += '='; }",
                   "var claims = JSON.parse((typeof atob === 'function') ? atob(part) : CryptoJS.enc.Utf8.stringify(CryptoJS.enc.Base64.parse(part)));",
-                  "pm.test('admin has ADMIN and ANALYST', function () {",
+                  "pm.test('jayanth-a has ADMIN and ANALYST (signed in with the email address)', function () {",
+                  "    pm.expect(claims.preferred_username).to.eql('jayanth-a');",
                   "    pm.expect(claims.realm_access.roles).to.include.members(['ADMIN', 'ANALYST']);",
                   "});",
-                  "pm.collectionVariables.set('token_admin', body.access_token);",
-                  "pm.collectionVariables.set('token_admin_exp', String(Date.now() + body.expires_in * 1000));"
+                  "pm.collectionVariables.set('token_jayanth', body.access_token);",
+                  "pm.collectionVariables.set('token_jayanth_exp', String(Date.now() + body.expires_in * 1000));"
                 ]
               }
             }
@@ -248,8 +255,8 @@
               "urlencoded": [
                 { "key": "grant_type", "value": "password", "type": "text" },
                 { "key": "client_id", "value": "{{clientId}}", "type": "text" },
-                { "key": "username", "value": "admin", "type": "text" },
-                { "key": "password", "value": "{{demoPassword}}", "type": "text" },
+                { "key": "username", "value": "jayanth.a@payguard.com", "type": "text" },
+                { "key": "password", "value": "Jayanth123!", "type": "text" },
                 { "key": "scope", "value": "openid", "type": "text" }
               ]
             },
@@ -283,7 +290,7 @@
               "urlencoded": [
                 { "key": "grant_type", "value": "password", "type": "text" },
                 { "key": "client_id", "value": "{{clientId}}", "type": "text" },
-                { "key": "username", "value": "alice", "type": "text" },
+                { "key": "username", "value": "sanidhya-s", "type": "text" },
                 { "key": "password", "value": "definitely-not-the-password", "type": "text" }
               ]
             },
@@ -324,11 +331,11 @@
     },
     {
       "name": "Accounts",
-      "description": "account-service through the gateway, as customer alice.",
-      "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_alice}}", "type": "string" } ] },
+      "description": "account-service through the gateway, as customer Sanidhya Sharma (sanidhya-s: PG-000-01-IN and PG-000-01-US).",
+      "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_sanidhya}}", "type": "string" } ] },
       "item": [
         {
-          "name": "My accounts (alice)",
+          "name": "My accounts (sanidhya-s)",
           "event": [
             {
               "listen": "test",
@@ -337,12 +344,17 @@
                 "exec": [
                   "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
                   "var accounts = pm.response.json();",
-                  "pm.test('alice sees exactly her own seeded accounts', function () {",
+                  "pm.test('sanidhya-s sees exactly their own seeded accounts', function () {",
                   "    pm.expect(accounts).to.be.an('array').that.is.not.empty;",
                   "    var ids = accounts.map(function (a) { return a.id; });",
-                  "    pm.expect(ids).to.include(pm.variables.get('aliceInrAccountId'));",
-                  "    pm.expect(ids).to.include(pm.variables.get('aliceUsdAccountId'));",
-                  "    accounts.forEach(function (a) { pm.expect(a.ownerId).to.eql('alice'); });",
+                  "    pm.expect(ids).to.include(pm.variables.get('sanidhyaInrAccountId'));",
+                  "    pm.expect(ids).to.include(pm.variables.get('sanidhyaUsdAccountId'));",
+                  "    accounts.forEach(function (a) { pm.expect(a.ownerId).to.eql('sanidhya-s'); });",
+                  "});",
+                  "pm.test('human account numbers and owner email', function () {",
+                  "    var numbers = accounts.map(function (a) { return a.accountNumber; });",
+                  "    pm.expect(numbers).to.include.members(['PG-000-01-IN', 'PG-000-01-US']);",
+                  "    accounts.forEach(function (a) { pm.expect(a.email).to.eql('sanidhya.sharma@payguard.com'); });",
                   "});",
                   "pm.test('money = integer minor units + decimal strings, never floats', function () {",
                   "    var inr = accounts.filter(function (a) { return a.currency === 'INR'; })[0];",
@@ -375,8 +387,9 @@
                   "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
                   "var a = pm.response.json();",
                   "pm.test('AccountResponse shape', function () {",
-                  "    pm.expect(a.id).to.eql(pm.variables.get('aliceInrAccountId'));",
-                  "    pm.expect(a).to.include.all.keys('ownerId', 'ownerName', 'type', 'currency', 'availableMinor', 'heldMinor', 'ledgerBalanceMinor', 'available', 'held', 'ledgerBalance', 'status', 'createdAt');",
+                  "    pm.expect(a.id).to.eql(pm.variables.get('sanidhyaInrAccountId'));",
+                  "    pm.expect(a).to.include.all.keys('accountNumber', 'ownerId', 'ownerName', 'email', 'type', 'currency', 'availableMinor', 'heldMinor', 'ledgerBalanceMinor', 'available', 'held', 'ledgerBalance', 'status', 'createdAt');",
+                  "    pm.expect(a.accountNumber).to.eql('PG-000-01-IN');",
                   "    pm.expect(a.currency).to.eql('INR');",
                   "});"
                 ]
@@ -386,7 +399,7 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/api/accounts/{{aliceInrAccountId}}"
+            "url": "{{baseUrl}}/api/accounts/{{sanidhyaInrAccountId}}"
           },
           "response": []
         },
@@ -432,12 +445,14 @@
                 "exec": [
                   "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
                   "var merchants = pm.response.json();",
-                  "pm.test('seeded merchants with their MCC', function () {",
-                  "    pm.expect(merchants).to.be.an('array').with.length.at.least(11);",
-                  "    var freshmart = merchants.filter(function (m) { return m.id === pm.variables.get('merchantFreshmartId'); })[0];",
-                  "    pm.expect(freshmart, 'Fresh Mart').to.exist;",
-                  "    pm.expect(freshmart.merchantCategory).to.eql('5411');",
-                  "    pm.expect(freshmart.currency).to.eql('INR');",
+                  "pm.test('seeded merchants with their MCC and account number', function () {",
+                  "    pm.expect(merchants).to.be.an('array').with.length.at.least(15);",
+                  "    var swiggy = merchants.filter(function (m) { return m.id === pm.variables.get('merchantSwiggyInstamartId'); })[0];",
+                  "    pm.expect(swiggy, 'Swiggy Instamart').to.exist;",
+                  "    pm.expect(swiggy.name).to.eql('Swiggy Instamart');",
+                  "    pm.expect(swiggy.accountNumber).to.eql('PGM-000-01-IN');",
+                  "    pm.expect(swiggy.merchantCategory).to.eql('5411');",
+                  "    pm.expect(swiggy.currency).to.eql('INR');",
                   "});"
                 ]
               }
@@ -460,10 +475,11 @@
                 "exec": [
                   "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
                   "var p = pm.response.json();",
-                  "pm.test('only public fields: no balances, masked person name', function () {",
-                  "    pm.expect(p.id).to.eql(pm.variables.get('bobInrAccountId'));",
-                  "    pm.expect(p).to.not.have.any.keys('availableMinor', 'ledgerBalanceMinor', 'ownerId');",
-                  "    pm.expect(p.displayName).to.eql('Bob M.');",
+                  "pm.test('only public fields: no balances or email, masked person name', function () {",
+                  "    pm.expect(p.id).to.eql(pm.variables.get('ajitInrAccountId'));",
+                  "    pm.expect(p).to.not.have.any.keys('availableMinor', 'ledgerBalanceMinor', 'ownerId', 'ownerName', 'email');",
+                  "    pm.expect(p.displayName).to.eql('Ajit M.');",
+                  "    pm.expect(p.accountNumber).to.eql('PG-000-02-IN');",
                   "    pm.expect(p.type).to.eql('CUSTOMER');",
                   "});"
                 ]
@@ -473,7 +489,58 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/api/accounts/{{bobInrAccountId}}/public"
+            "url": "{{baseUrl}}/api/accounts/{{ajitInrAccountId}}/public"
+          },
+          "response": []
+        },
+        {
+          "name": "Beneficiary lookup by account number (lowercase is accepted)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
+                  "var p = pm.response.json();",
+                  "pm.test('resolves PG-000-02-IN to the same masked public view', function () {",
+                  "    pm.expect(p.id).to.eql(pm.variables.get('ajitInrAccountId'));",
+                  "    pm.expect(p.accountNumber).to.eql('PG-000-02-IN');",
+                  "    pm.expect(p.displayName).to.eql('Ajit M.');",
+                  "    pm.expect(p).to.not.have.any.keys('availableMinor', 'ownerId', 'email');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/accounts/lookup?accountNumber=pg-000-02-in",
+            "description": "What the Send money page calls when a payer types an account number. Trimmed and upper-cased server side."
+          },
+          "response": []
+        },
+        {
+          "name": "Beneficiary lookup by unknown account number -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 404', function () { pm.response.to.have.status(404); });",
+                  "pm.test('problem+json', function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/accounts/lookup?accountNumber=PG-999-99-IN"
           },
           "response": []
         },
@@ -506,7 +573,7 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/api/accounts/{{aliceInrAccountId}}/ledger?page=0&size=5"
+            "url": "{{baseUrl}}/api/accounts/{{sanidhyaInrAccountId}}/ledger?page=0&size=5"
           },
           "response": []
         },
@@ -531,7 +598,7 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/api/accounts/{{aliceInrAccountId}}/holds"
+            "url": "{{baseUrl}}/api/accounts/{{sanidhyaInrAccountId}}/holds"
           },
           "response": []
         },
@@ -560,7 +627,7 @@
             "header": [ { "key": "Content-Type", "value": "application/json" } ],
             "body": {
               "mode": "raw",
-              "raw": "{ \"accountId\": \"{{aliceInrAccountId}}\", \"pan\": \"4111111111111111\", \"expiryMonth\": 12, \"expiryYear\": 2030 }",
+              "raw": "{ \"accountId\": \"{{sanidhyaInrAccountId}}\", \"pan\": \"4111111111111111\", \"expiryMonth\": 12, \"expiryYear\": 2030 }",
               "options": { "raw": { "language": "json" } }
             },
             "url": "{{baseUrl}}/api/cards",
@@ -598,7 +665,7 @@
     {
       "name": "Payments",
       "description": "payment-service: idempotent creation (Stripe-style Idempotency-Key), the asynchronous saga, listing and KPIs.",
-      "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_alice}}", "type": "string" } ] },
+      "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_sanidhya}}", "type": "string" } ] },
       "item": [
         {
           "name": "Create payment (new Idempotency-Key)",
@@ -611,8 +678,8 @@
                   "// One key per payment attempt: 8-64 chars of [A-Za-z0-9_-], scoped per customer.",
                   "pm.collectionVariables.set('idempotencyKey', 'pm-' + pm.variables.replaceIn('{{$guid}}'));",
                   "var body = {",
-                  "    fromAccountId: pm.variables.get('aliceInrAccountId'),",
-                  "    toAccountId: pm.variables.get('merchantFreshmartId'),",
+                  "    fromAccountId: pm.variables.get('sanidhyaInrAccountId'),",
+                  "    toAccountId: pm.variables.get('merchantSwiggyInstamartId'),",
                   "    amount: '125.50',",
                   "    currency: 'INR',",
                   "    description: 'Groceries (Postman)',",
@@ -642,7 +709,7 @@
                   "var p = pm.response.json();",
                   "pm.test('exact money fields and derived merchant category', function () {",
                   "    pm.expect(p.id).to.match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);",
-                  "    pm.expect(p.customerId).to.eql('alice');",
+                  "    pm.expect(p.customerId).to.eql('sanidhya-s');",
                   "    pm.expect(p.amountMinor).to.eql(12550);",
                   "    pm.expect(p.amount).to.eql('125.50');",
                   "    pm.expect(p.currency).to.eql('INR');",
@@ -786,7 +853,7 @@
                   "pm.test('page envelope, newest first, only my payments', function () {",
                   "    pm.expect(page).to.include.all.keys('content', 'page', 'size', 'totalElements', 'totalPages');",
                   "    pm.expect(page.content).to.be.an('array').that.is.not.empty;",
-                  "    page.content.forEach(function (p) { pm.expect(p.customerId).to.eql('alice'); });",
+                  "    page.content.forEach(function (p) { pm.expect(p.customerId).to.eql('sanidhya-s'); });",
                   "    pm.expect(page.content[0].id).to.eql(pm.collectionVariables.get('paymentId'));",
                   "});"
                 ]
@@ -821,7 +888,7 @@
             }
           ],
           "request": {
-            "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_analyst}}", "type": "string" } ] },
+            "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_deepika}}", "type": "string" } ] },
             "method": "GET",
             "header": [],
             "url": "{{baseUrl}}/api/payments/stats?minutes=60"
@@ -858,7 +925,7 @@
     {
       "name": "Fraud",
       "description": "fraud-service (Python) through the gateway, as analyst: model card, rules, what-if scoring (dry run), link analysis and drift.",
-      "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_analyst}}", "type": "string" } ] },
+      "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_deepika}}", "type": "string" } ] },
       "item": [
         {
           "name": "Model metadata",
@@ -917,9 +984,9 @@
                 "exec": [
                   "pm.collectionVariables.set('scoreBody', JSON.stringify({",
                   "    paymentId: pm.variables.replaceIn('{{$guid}}'),",
-                  "    customerId: 'alice',",
-                  "    fromAccountId: pm.variables.get('aliceInrAccountId'),",
-                  "    toAccountId: pm.variables.get('merchantCoinxId'),",
+                  "    customerId: 'sanidhya-s',",
+                  "    fromAccountId: pm.variables.get('sanidhyaInrAccountId'),",
+                  "    toAccountId: pm.variables.get('merchantCoindcxId'),",
                   "    amountMinor: 500000,",
                   "    currency: 'INR',",
                   "    channel: 'WEB',",
@@ -973,9 +1040,9 @@
                 "exec": [
                   "pm.collectionVariables.set('scoreBody', JSON.stringify({",
                   "    paymentId: pm.variables.replaceIn('{{$guid}}'),",
-                  "    customerId: 'alice',",
-                  "    fromAccountId: pm.variables.get('aliceInrAccountId'),",
-                  "    toAccountId: pm.variables.get('merchantFreshmartId'),",
+                  "    customerId: 'sanidhya-s',",
+                  "    fromAccountId: pm.variables.get('sanidhyaInrAccountId'),",
+                  "    toAccountId: pm.variables.get('merchantSwiggyInstamartId'),",
                   "    amountMinor: 85000,",
                   "    currency: 'INR',",
                   "    channel: 'MOBILE',",
@@ -1025,7 +1092,7 @@
                   "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
                   "var g = pm.response.json();",
                   "pm.test('graph of nodes and edges around the account', function () {",
-                  "    pm.expect(g.accountId).to.eql(pm.variables.get('aliceInrAccountId'));",
+                  "    pm.expect(g.accountId).to.eql(pm.variables.get('sanidhyaInrAccountId'));",
                   "    pm.expect(g.linkedAccountCount).to.be.a('number');",
                   "    pm.expect(g.nodes).to.be.an('array');",
                   "    pm.expect(g.edges).to.be.an('array');",
@@ -1035,7 +1102,7 @@
               }
             }
           ],
-          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/fraud/network/{{aliceInrAccountId}}" },
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/fraud/network/{{sanidhyaInrAccountId}}" },
           "response": []
         },
         {
@@ -1067,11 +1134,11 @@
     },
     {
       "name": "Cases",
-      "description": "Seeds review cases deterministically with a velocity burst (9 small payments by carol within seconds trips VELOCITY_BURST: velocity_1m > 5 -> REVIEW), then works the case queue as analyst. With the simulator running there are more cases, but this folder never depends on it.",
-      "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_analyst}}", "type": "string" } ] },
+      "description": "Seeds review cases deterministically with a velocity burst (9 small Zomato payments by Jyesta Vardhan, jyesta-v, within seconds trips VELOCITY_BURST: velocity_1m > 5 -> REVIEW), then works the case queue as analyst Deepika Pilli (deepika-p). With the simulator running there are more cases, but this folder never depends on it.",
+      "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_deepika}}", "type": "string" } ] },
       "item": [
         {
-          "name": "Seed: velocity burst (9 small payments by carol)",
+          "name": "Seed: velocity burst (9 small payments by jyesta-v)",
           "event": [
             {
               "listen": "prerequest",
@@ -1082,11 +1149,11 @@
                   "if (n === 0) { pm.collectionVariables.set('burstPaymentIds', '[]'); }",
                   "pm.collectionVariables.set('burstKey', 'burst-' + pm.variables.replaceIn('{{$guid}}'));",
                   "pm.collectionVariables.set('burstBody', JSON.stringify({",
-                  "    fromAccountId: pm.variables.get('carolInrAccountId'),",
-                  "    toAccountId: pm.variables.get('merchantChaiId'),",
+                  "    fromAccountId: pm.variables.get('jyestaInrAccountId'),",
+                  "    toAccountId: pm.variables.get('merchantZomatoId'),",
                   "    amount: '10.00',",
                   "    currency: 'INR',",
-                  "    description: 'Chai, velocity burst ' + (n + 1),",
+                  "    description: 'Zomato order, velocity burst ' + (n + 1),",
                   "    channel: 'MOBILE',",
                   "    deviceId: 'postman-burst-device',",
                   "    ipAddress: '49.36.10.21',",
@@ -1116,7 +1183,7 @@
             }
           ],
           "request": {
-            "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_carol}}", "type": "string" } ] },
+            "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_jyesta}}", "type": "string" } ] },
             "method": "POST",
             "header": [
               { "key": "Content-Type", "value": "application/json" },
@@ -1169,7 +1236,7 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/api/payments?customerId=carol&status=IN_REVIEW&page=0&size=50"
+            "url": "{{baseUrl}}/api/payments?customerId=jyesta-v&status=IN_REVIEW&page=0&size=50"
           },
           "response": []
         },
@@ -1216,7 +1283,7 @@
                   "pm.test('CaseResponse for the burst payment', function () {",
                   "    pm.expect(c.id).to.eql(pm.collectionVariables.get('caseId'));",
                   "    pm.expect(c.paymentId).to.eql(pm.collectionVariables.get('casePaymentId'));",
-                  "    pm.expect(c.customerId).to.eql('carol');",
+                  "    pm.expect(c.customerId).to.eql('jyesta-v');",
                   "    pm.expect(['OPEN', 'IN_PROGRESS']).to.include(c.status);",
                   "    pm.expect(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).to.include(c.priority);",
                   "    pm.expect(['RISK_REVIEW', 'FRAUD_SERVICE_UNAVAILABLE']).to.include(c.openReason);",
@@ -1276,7 +1343,7 @@
                   "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
                   "var c = pm.response.json();",
                   "pm.test('assigned to the caller and in progress', function () {",
-                  "    pm.expect(c.assignedTo).to.eql('analyst');",
+                  "    pm.expect(c.assignedTo).to.eql('deepika-p');",
                   "    pm.expect(c.status).to.eql('IN_PROGRESS');",
                   "});"
                 ]
@@ -1313,7 +1380,7 @@
                   "pm.test('resolved as APPROVED by the analyst', function () {",
                   "    pm.expect(c.status).to.eql('RESOLVED');",
                   "    pm.expect(c.resolution).to.eql('APPROVED');",
-                  "    pm.expect(c.decidedBy).to.eql('analyst');",
+                  "    pm.expect(c.decidedBy).to.eql('deepika-p');",
                   "    pm.expect(c.decidedAt).to.be.a('string');",
                   "});"
                 ]
@@ -1426,7 +1493,7 @@
                   "        pm.expect(e).to.include.all.keys('actor', 'action', 'entityId', 'occurredAt', 'hash');",
                   "        pm.expect(e.hash).to.be.a('string').and.not.empty;",
                   "    });",
-                  "    pm.expect(entries.map(function (e) { return e.actor; })).to.include('analyst');",
+                  "    pm.expect(entries.map(function (e) { return e.actor; })).to.include('deepika-p');",
                   "});"
                 ]
               }
@@ -1538,7 +1605,7 @@
     {
       "name": "Ledger & Audit",
       "description": "Reconciliation of the double-entry ledger and verification of the tamper-evident audit chain (admin).",
-      "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_admin}}", "type": "string" } ] },
+      "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_jayanth}}", "type": "string" } ] },
       "item": [
         {
           "name": "Ledger integrity report",
@@ -1614,7 +1681,7 @@
     {
       "name": "AI Copilot",
       "description": "ai-copilot-service (Docker Compose profile ai / Helm --with-ai). Set environment variable copilotEnabled=true when it runs; otherwise these requests accept an unavailable-service answer from the gateway and only check the shape of 200 responses.",
-      "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_analyst}}", "type": "string" } ] },
+      "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_deepika}}", "type": "string" } ] },
       "item": [
         {
           "name": "Copilot status",
@@ -1752,7 +1819,7 @@
     {
       "name": "Admin",
       "description": "Dead-letter topics (inspect and replay) and balanced deposits, as admin.",
-      "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_admin}}", "type": "string" } ] },
+      "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_jayanth}}", "type": "string" } ] },
       "item": [
         {
           "name": "Dead-letter topics",
@@ -1823,7 +1890,7 @@
           "response": []
         },
         {
-          "name": "Balance before deposit (bob)",
+          "name": "Balance before deposit (ajit-m, PG-000-02-IN)",
           "event": [
             {
               "listen": "test",
@@ -1831,16 +1898,16 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
-                  "pm.collectionVariables.set('bobBalanceBefore', String(pm.response.json().availableMinor));"
+                  "pm.collectionVariables.set('ajitBalanceBefore', String(pm.response.json().availableMinor));"
                 ]
               }
             }
           ],
-          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/accounts/{{bobInrAccountId}}" },
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/accounts/{{ajitInrAccountId}}" },
           "response": []
         },
         {
-          "name": "Deposit to bob (balanced DEPOSIT journal)",
+          "name": "Deposit to ajit-m (balanced DEPOSIT journal)",
           "event": [
             {
               "listen": "test",
@@ -1849,7 +1916,7 @@
                 "exec": [
                   "pm.test('status is 200', function () { pm.response.to.have.status(200); });",
                   "pm.test('available balance grows by exactly 1,000.00 (100000 minor units)', function () {",
-                  "    var before = Number(pm.collectionVariables.get('bobBalanceBefore'));",
+                  "    var before = Number(pm.collectionVariables.get('ajitBalanceBefore'));",
                   "    pm.expect(pm.response.json().availableMinor).to.eql(before + 100000);",
                   "});"
                 ]
@@ -1860,7 +1927,7 @@
             "method": "POST",
             "header": [ { "key": "Content-Type", "value": "application/json" } ],
             "body": { "mode": "raw", "raw": "{ \"amount\": \"1000.00\", \"reference\": \"postman-top-up\" }", "options": { "raw": { "language": "json" } } },
-            "url": "{{baseUrl}}/api/accounts/{{bobInrAccountId}}/deposit"
+            "url": "{{baseUrl}}/api/accounts/{{ajitInrAccountId}}/deposit"
           },
           "response": []
         },
@@ -1886,7 +1953,7 @@
     {
       "name": "Security negatives",
       "description": "Authentication, authorisation and validation must fail closed. Object-level authorisation never reveals that someone else's resource exists (404, not 403).",
-      "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_alice}}", "type": "string" } ] },
+      "auth": { "type": "bearer", "bearer": [ { "key": "token", "value": "{{token_sanidhya}}", "type": "string" } ] },
       "item": [
         {
           "name": "No token -> 401",
@@ -1936,8 +2003,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// Same header and claims as alice's real token, but a corrupted signature.",
-                  "var parts = (pm.collectionVariables.get('token_alice') || 'a.b.c').split('.');",
+                  "// Same header and claims as the real sanidhya-s token, but a corrupted signature.",
+                  "var parts = (pm.collectionVariables.get('token_sanidhya') || 'a.b.c').split('.');",
                   "parts[2] = parts[2].split('').reverse().join('');",
                   "pm.collectionVariables.set('tamperedToken', parts.join('.'));"
                 ]
@@ -1962,7 +2029,7 @@
           "response": []
         },
         {
-          "name": "alice reads bob's account -> 404",
+          "name": "sanidhya-s reads ajit-m's account -> 404",
           "event": [
             {
               "listen": "test",
@@ -1970,20 +2037,21 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status is 404 (existence is not revealed)', function () { pm.response.to.have.status(404); });",
-                  "pm.test('problem+json without any of bob\\'s data', function () {",
+                  "pm.test('problem+json without any of ajit-m\\'s data', function () {",
                   "    pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
                   "    pm.expect(pm.response.text()).to.not.include('availableMinor');",
-                  "    pm.expect(pm.response.text()).to.not.include('Mehta');",
+                  "    pm.expect(pm.response.text()).to.not.include('Mane');",
+                  "    pm.expect(pm.response.text()).to.not.include('PG-000-02-IN');",
                   "});"
                 ]
               }
             }
           ],
-          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/accounts/{{bobInrAccountId}}" },
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/accounts/{{ajitInrAccountId}}" },
           "response": []
         },
         {
-          "name": "alice reads carol's payment -> 404/403",
+          "name": "sanidhya-s reads jyesta-v's payment -> 404/403",
           "event": [
             {
               "listen": "prerequest",
@@ -2001,7 +2069,7 @@
                 "exec": [
                   "pm.test('another customer\\'s payment is not readable', function () {",
                   "    pm.expect([403, 404]).to.include(pm.response.code);",
-                  "    pm.expect(pm.response.text()).to.not.include('carol');",
+                  "    pm.expect(pm.response.text()).to.not.include('jyesta-v');",
                   "});"
                 ]
               }
@@ -2063,7 +2131,7 @@
             "method": "POST",
             "header": [ { "key": "Content-Type", "value": "application/json" } ],
             "body": { "mode": "raw", "raw": "{ \"amount\": \"100000.00\", \"reference\": \"free money\" }", "options": { "raw": { "language": "json" } } },
-            "url": "{{baseUrl}}/api/accounts/{{aliceInrAccountId}}/deposit"
+            "url": "{{baseUrl}}/api/accounts/{{sanidhyaInrAccountId}}/deposit"
           },
           "response": []
         },
@@ -2077,8 +2145,8 @@
                 "exec": [
                   "pm.collectionVariables.set('negativeKey', 'neg-' + pm.variables.replaceIn('{{$guid}}'));",
                   "pm.collectionVariables.set('foreignPaymentBody', JSON.stringify({",
-                  "    fromAccountId: pm.variables.get('bobInrAccountId'),",
-                  "    toAccountId: pm.variables.get('aliceInrAccountId'),",
+                  "    fromAccountId: pm.variables.get('ajitInrAccountId'),",
+                  "    toAccountId: pm.variables.get('sanidhyaInrAccountId'),",
                   "    amount: '5000.00',",
                   "    currency: 'INR',",
                   "    description: 'should never be accepted'",
@@ -2151,7 +2219,7 @@
               { "key": "Content-Type", "value": "application/json" },
               { "key": "Idempotency-Key", "value": "{{negativeKey}}" }
             ],
-            "body": { "mode": "raw", "raw": "{ \"fromAccountId\": \"{{aliceInrAccountId}}\", \"amount\": \"-5\", \"currency\": \"XYZ\" }", "options": { "raw": { "language": "json" } } },
+            "body": { "mode": "raw", "raw": "{ \"fromAccountId\": \"{{sanidhyaInrAccountId}}\", \"amount\": \"-5\", \"currency\": \"XYZ\" }", "options": { "raw": { "language": "json" } } },
             "url": "{{baseUrl}}/api/payments"
           },
           "response": []

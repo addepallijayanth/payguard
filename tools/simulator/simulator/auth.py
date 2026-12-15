@@ -29,13 +29,13 @@ class TokenManager:
         http: httpx.AsyncClient,
         token_url: str,
         client_id: str,
-        password: str,
+        password_for: Callable[[str], str],
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._http = http
         self._token_url = token_url
         self._client_id = client_id
-        self._password = password
+        self._password_for = password_for
         self._clock = clock
         self._tokens: dict[str, _Token] = {}
         self._locks: dict[str, asyncio.Lock] = {}
@@ -56,7 +56,12 @@ class TokenManager:
                     fresh = None  # refresh token revoked or expired: fall back to a full login
             if fresh is None:
                 fresh = await self._grant(
-                    {"grant_type": "password", "username": username, "password": self._password, "scope": "openid"}
+                    {
+                        "grant_type": "password",
+                        "username": username,
+                        "password": self._password_for(username),
+                        "scope": "openid",
+                    }
                 )
             self._tokens[username] = fresh
             return fresh.access_token

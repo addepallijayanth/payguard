@@ -52,17 +52,40 @@ BLOCKED_COUNTRIES: Final = ("KP", "IR", "SY", "CU")
 TRAVEL_COUNTRIES: Final = ("GB", "US", "SG", "AE")
 FRAUD_COUNTRIES: Final = ("NG", "RU", "RO", "BR", "VN")
 # Everyday categories and how amounts scale relative to a persona's median spend.
-EVERYDAY: Final = {"5411": 1.0, "5814": 0.3, "4900": 1.8, "4899": 0.5, "5734": 1.2, "5732": 4.0}
-EVERYDAY_WEIGHTS: Final = {"5411": 0.35, "5814": 0.30, "4900": 0.10, "4899": 0.10, "5734": 0.08, "5732": 0.07}
+EVERYDAY: Final = {
+    "5411": 1.0,
+    "5814": 0.3,
+    "4900": 1.8,
+    "4899": 0.5,
+    "5734": 1.2,
+    "5732": 4.0,
+    "5691": 1.5,
+    "5977": 0.8,
+    "7011": 5.0,
+}
+EVERYDAY_WEIGHTS: Final = {
+    "5411": 0.30,
+    "5814": 0.27,
+    "4900": 0.08,
+    "4899": 0.08,
+    "5734": 0.05,
+    "5732": 0.05,
+    "5691": 0.08,
+    "5977": 0.06,
+    "7011": 0.03,
+}
 DESCRIPTIONS: Final = {
     "5411": "Groceries",
-    "5814": "Coffee",
+    "5814": "Food delivery",
     "4900": "Electricity bill",
     "4899": "Streaming subscription",
     "5734": "Software",
     "5732": "Electronics",
+    "5691": "Clothes",
+    "5977": "Beauty products",
+    "7011": "Hotel stay",
     "5815": "Gift card",
-    "7995": "Gaming wallet top-up",
+    "7995": "Casino wallet top-up",
     "6051": "Crypto purchase",
 }
 

@@ -33,8 +33,11 @@ env:
   K6_VERSION: "2.4.0"
   BASE_URL: http://localhost:8080
   KEYCLOAK_URL: http://localhost:8180
-  # Local demo password from infra/keycloak/payguard-realm.json (not a secret).
-  PAYGUARD_DEMO_PASSWORD: PayGuard-2026
+  # Local demo users from infra/keycloak/payguard-realm.json (public test values, not secrets).
+  E2E_CUSTOMER: sanidhya-s
+  E2E_CUSTOMER_PASSWORD: "Sanidhya123!"
+  E2E_ADMIN: jayanth-a
+  E2E_ADMIN_PASSWORD: "Jayanth123!"
 
 jobs:
   e2e:
@@ -58,8 +61,8 @@ jobs:
           deadline=$((SECONDS + 600))
           until curl -sf http://localhost:8000/health > /dev/null \
             && token=$(curl -sf -X POST "${KEYCLOAK_URL}/realms/payguard/protocol/openid-connect/token" \
-                 -d grant_type=password -d client_id=payguard-cli -d username=alice \
-                 -d "password=${PAYGUARD_DEMO_PASSWORD}" | jq -r '.access_token // empty') \
+                 -d grant_type=password -d client_id=payguard-cli -d "username=${E2E_CUSTOMER}" \
+                 --data-urlencode "password=${E2E_CUSTOMER_PASSWORD}" | jq -r '.access_token // empty') \
             && [ -n "$token" ] \
             && curl -sf -H "Authorization: Bearer ${token}" "${BASE_URL}/api/accounts/me" > /dev/null; do
             if [ "$SECONDS" -gt "$deadline" ]; then
@@ -107,8 +110,8 @@ jobs:
         if: success() || failure()
         run: |
           token=$(curl -sf -X POST "${KEYCLOAK_URL}/realms/payguard/protocol/openid-connect/token" \
-            -d grant_type=password -d client_id=payguard-cli -d username=admin \
-            -d "password=${PAYGUARD_DEMO_PASSWORD}" | jq -r '.access_token')
+            -d grant_type=password -d client_id=payguard-cli -d "username=${E2E_ADMIN}" \
+            --data-urlencode "password=${E2E_ADMIN_PASSWORD}" | jq -r '.access_token')
           report=$(curl -sf -H "Authorization: Bearer ${token}" "${BASE_URL}/api/ledger/integrity")
           echo "$report" | jq . | tee reports/ledger-integrity.json
           [ "$(echo "$report" | jq -r '.balanced')" = "true" ]

@@ -11,7 +11,7 @@
 #   bash chaos/kill-fraud-service.sh --kill     # SIGKILL instead of a graceful stop
 #   bash chaos/kill-fraud-service.sh --k8s      # kind: pauses the KEDA ScaledObject at 0 replicas
 #
-# Tunables (env): BASELINE=20 OUTAGE=30 RECOVERY=40 seconds, LOAD_RATE=1 payment/s, LOAD_USERS=20.
+# Tunables (env): BASELINE=20 OUTAGE=30 RECOVERY=40 seconds, LOAD_RATE=1 payment/s, LOAD_USERS=30.
 # Exit code 0 = hypothesis held. Watch Grafana while it runs (see chaos/README.md).
 # =====================================================================================================
 set -euo pipefail

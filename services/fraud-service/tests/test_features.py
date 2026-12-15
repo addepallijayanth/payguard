@@ -5,13 +5,13 @@ import pytest
 from app.features.definitions import FEATURE_NAMES
 from app.features.engine import FeatureEngine
 from factories import (
-    ALICE_INR,
-    BOB_INR,
-    CAROL_INR,
-    CUST01_INR,
-    GIFTCARDS,
+    AJIT_INR,
+    GOOGLE_PLAY,
     HOUR,
+    JYESTA_INR,
     MINUTE,
+    ROHAN_INR,
+    SANIDHYA_INR,
     SECOND,
     completed_from,
     make_attempt,
@@ -114,11 +114,11 @@ async def test_impossible_travel(memory_engine: FeatureEngine) -> None:
 
 async def test_device_shared_across_accounts(memory_engine: FeatureEngine) -> None:
     counts = []
-    for account in (ALICE_INR, BOB_INR, CAROL_INR, CUST01_INR):
+    for account in (SANIDHYA_INR, AJIT_INR, JYESTA_INR, ROHAN_INR):
         features = await score_and_record(memory_engine, from_account_id=account, device_id="mule-dev")
         counts.append(features["device_account_count"])
     assert counts == [1.0, 2.0, 3.0, 4.0]
-    repeat = await score_and_record(memory_engine, offset_ms=MINUTE, from_account_id=ALICE_INR, device_id="mule-dev")
+    repeat = await score_and_record(memory_engine, offset_ms=MINUTE, from_account_id=SANIDHYA_INR, device_id="mule-dev")
     assert repeat["device_account_count"] == 4.0
     without_device = await memory_engine.compute(make_attempt(device_id=None))
     assert without_device["device_account_count"] == 0.0
@@ -162,10 +162,10 @@ async def test_redis_and_memory_stores_are_equivalent(memory_engine: FeatureEngi
     script = [
         (make_attempt(0), True),
         (make_attempt(20 * SECOND), True),
-        (make_attempt(40 * SECOND, to_account_id=BOB_INR, merchant_category=None), False),
-        (make_attempt(50 * SECOND, from_account_id=CAROL_INR, device_id="dev-alice-1"), True),
+        (make_attempt(40 * SECOND, to_account_id=AJIT_INR, merchant_category=None), False),
+        (make_attempt(50 * SECOND, from_account_id=JYESTA_INR, device_id="dev-sanidhya-1"), True),
         (make_attempt(55 * SECOND, country="GB", device_id="dev-x", ip_address="77.1.2.3"), False),
-        (make_attempt(2 * HOUR, amount_minor=3_000_000, to_account_id=GIFTCARDS, merchant_category="5815"), True),
+        (make_attempt(2 * HOUR, amount_minor=3_000_000, to_account_id=GOOGLE_PLAY, merchant_category="5815"), True),
         (make_attempt(3 * HOUR, channel="API", amount_minor=10_000_000), False),
         (make_attempt(DAY + HOUR), True),
     ]
@@ -180,9 +180,9 @@ async def test_redis_and_memory_stores_are_equivalent(memory_engine: FeatureEngi
             assert await redis_engine.record_completed(completed_from(attempt)) is True
 
     memory_store, redis_store = memory_engine.store, redis_engine.store
-    assert await memory_store.devices_of(ALICE_INR) == await redis_store.devices_of(ALICE_INR) == {"dev-alice-1", "dev-x"}
-    assert await memory_store.ips_of(ALICE_INR) == await redis_store.ips_of(ALICE_INR)
-    assert await memory_store.accounts_on_device("dev-alice-1") == {ALICE_INR, CAROL_INR}
-    assert await redis_store.accounts_on_device("dev-alice-1") == {ALICE_INR, CAROL_INR}
-    assert await memory_store.last_scores([ALICE_INR, BOB_INR]) == {ALICE_INR: 0.42}
-    assert await redis_store.last_scores([ALICE_INR, BOB_INR]) == {ALICE_INR: 0.42}
+    assert await memory_store.devices_of(SANIDHYA_INR) == await redis_store.devices_of(SANIDHYA_INR) == {"dev-sanidhya-1", "dev-x"}
+    assert await memory_store.ips_of(SANIDHYA_INR) == await redis_store.ips_of(SANIDHYA_INR)
+    assert await memory_store.accounts_on_device("dev-sanidhya-1") == {SANIDHYA_INR, JYESTA_INR}
+    assert await redis_store.accounts_on_device("dev-sanidhya-1") == {SANIDHYA_INR, JYESTA_INR}
+    assert await memory_store.last_scores([SANIDHYA_INR, AJIT_INR]) == {SANIDHYA_INR: 0.42}
+    assert await redis_store.last_scores([SANIDHYA_INR, AJIT_INR]) == {SANIDHYA_INR: 0.42}

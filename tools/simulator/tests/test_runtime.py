@@ -3,7 +3,7 @@ import pytest
 
 from simulator.auth import TokenManager
 from simulator.client import ApiClient, is_retryable
-from simulator.config import DEMO_PASSWORD, parse_args
+from simulator.config import demo_password, parse_args
 from simulator.ratelimit import TokenBucket
 from simulator.scenarios import PlannedPayment
 from simulator.stats import Stats, percentile
@@ -36,18 +36,22 @@ def test_percentiles_use_nearest_rank() -> None:
     assert percentile([], 50) is None
 
 
-def test_cli_flags_used_by_compose(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("PAYGUARD_DEMO_PASSWORD", raising=False)
+def test_cli_flags_used_by_compose() -> None:
     config = parse_args(
         ["--base-url", "http://api-gateway:8080", "--keycloak-url", "http://keycloak:8080", "--tps", "5",
          "--duration", "120", "--scenario", "card_testing", "--fraud-rate", "0.1"]
     )  # fmt: skip
     assert config.token_url == "http://keycloak:8080/realms/payguard/protocol/openid-connect/token"
     assert (config.tps, config.duration, config.scenario, config.fraud_rate) == (5.0, 120.0, "card_testing", 0.1)
-    assert config.password == DEMO_PASSWORD
-    assert len(config.users) == 23
-    monkeypatch.setenv("PAYGUARD_DEMO_PASSWORD", "from-env")
-    assert parse_args([]).password == "from-env"
+    assert len(config.users) == 30
+    assert config.users[0] == "rohan-k"
+    assert parse_args(["--users", "sanidhya-s, ajit-m"]).users == ("sanidhya-s", "ajit-m")
+
+
+def test_demo_password_convention() -> None:
+    assert demo_password("rohan-k") == "Rohan123!"
+    assert demo_password("sanidhya-s") == "Sanidhya123!"
+    assert demo_password("abhishek-y") == "Abhishek123!"
 
 
 @pytest.mark.parametrize(("status", "expected"), [(202, False), (400, False), (409, True), (429, True), (503, True)])
@@ -69,10 +73,12 @@ async def test_retries_reuse_the_idempotency_key() -> None:
 
     stats = Stats()
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
-        tokens = TokenManager(http, "http://kc/realms/payguard/protocol/openid-connect/token", "payguard-cli", "pw")
+        tokens = TokenManager(
+            http, "http://kc/realms/payguard/protocol/openid-connect/token", "payguard-cli", lambda _user: "pw"
+        )
         client = ApiClient(http, "http://gateway", tokens, stats, max_retries=3)
         payment = PlannedPayment(
-            username="alice", from_account_id="a", to_account_id="b", amount="10.00", currency="INR", channel="WEB",
+            username="rohan-k", from_account_id="a", to_account_id="b", amount="10.00", currency="INR", channel="WEB",
             device_id="d", ip_address="49.36.0.1", country="IN", description="Groceries", scenario="normal",
         )  # fmt: skip
         assert await client.create_payment(payment) == 202

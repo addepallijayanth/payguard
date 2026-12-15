@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
-import { getMerchants, getMyAccounts, getPublicAccount } from '@/api/accounts';
+import { getAccountByNumber, getMerchants, getMyAccounts, getPublicAccount } from '@/api/accounts';
 import { getCaseStats } from '@/api/cases';
 import { getCopilotStatus } from '@/api/copilot';
 import { getModelInfo } from '@/api/fraud';
 import { queryKeys } from '@/api/queryKeys';
 import { DEFAULT_THRESHOLDS } from '@/lib/labels';
-import { isUuid } from '@/lib/utils';
+import { isAccountNumber, isUuid, normalizeAccountNumber } from '@/lib/utils';
 
 export function useMyAccounts(enabled = true) {
   return useQuery({
@@ -36,9 +36,22 @@ export function usePublicAccount(id: string | null | undefined, enabled = true) 
   });
 }
 
+/** Beneficiary lookup by account number (PG-000-02-IN, any case); same masked view as usePublicAccount. */
+export function useAccountByNumber(accountNumber: string | null | undefined, enabled = true) {
+  const normalized = accountNumber ? normalizeAccountNumber(accountNumber) : '';
+  return useQuery({
+    queryKey: queryKeys.accounts.byNumber(normalized),
+    queryFn: ({ signal }) => getAccountByNumber(normalized, signal),
+    enabled: enabled && isAccountNumber(normalized),
+    staleTime: Infinity,
+    retry: false,
+    meta: { silent: true },
+  });
+}
+
 /**
  * Display name for a payee account: the merchant directory first (no extra request),
- * otherwise the masked public lookup (e.g. "Bob M.").
+ * otherwise the masked public lookup (e.g. "Ajit M.").
  */
 export function usePayeeName(accountId: string | null | undefined) {
   const merchants = useMerchants();
@@ -47,6 +60,7 @@ export function usePayeeName(accountId: string | null | undefined) {
   const info = merchant ?? lookup.data ?? null;
   return {
     name: info?.displayName ?? null,
+    accountNumber: info?.accountNumber ? info.accountNumber : null,
     merchantCategory: info?.merchantCategory ?? null,
     type: info?.type ?? null,
     isLoading: merchants.isLoading || lookup.isLoading,

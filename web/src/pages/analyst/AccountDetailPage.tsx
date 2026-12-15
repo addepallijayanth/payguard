@@ -30,7 +30,7 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/misc';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { RiskBadge, StatusBadge } from '@/components/shared/badges';
-import { IdText } from '@/components/shared/CopyButton';
+import { CopyButton, IdText } from '@/components/shared/CopyButton';
 import { DataTable, Pagination, type Column } from '@/components/shared/DataTable';
 import { KpiCard } from '@/components/shared/KpiCard';
 import { MoneyText } from '@/components/shared/MoneyText';
@@ -97,7 +97,7 @@ function AccountDetail({ account }: { account: AccountResponse }) {
     <>
       <PageHeader
         back={{ to: '/analyst/accounts', label: 'Accounts' }}
-        documentTitle={`Account ${shortId(account.id)}`}
+        documentTitle={`Account ${account.accountNumber || shortId(account.id)}`}
         eyebrow={
           <>
             <Badge tone={account.type === 'MERCHANT' ? 'primary' : account.type === 'SYSTEM' ? 'neutral' : 'info'}>{account.type}</Badge>
@@ -114,7 +114,18 @@ function AccountDetail({ account }: { account: AccountResponse }) {
         title={account.ownerName ?? account.ownerId}
         description={
           <span className="inline-flex flex-wrap items-center gap-2">
-            @{account.ownerId} · <IdText id={account.id} /> · opened {formatDateTime(account.createdAt)}
+            {account.accountNumber ? (
+              <>
+                <span className="inline-flex items-center gap-0.5 font-mono text-xs font-medium text-foreground">
+                  {account.accountNumber}
+                  <CopyButton value={account.accountNumber} label="Copy account number" />
+                </span>
+                ·
+              </>
+            ) : null}
+            @{account.ownerId}
+            {account.email ? <> · {account.email}</> : null} · <IdText id={account.id} /> · opened{' '}
+            {formatDateTime(account.createdAt)}
           </span>
         }
         actions={

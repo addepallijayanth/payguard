@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import os
 import sys
 
 from rich.console import Console
@@ -14,8 +13,6 @@ from simulator.runner import Simulator
 def main(argv: list[str] | None = None) -> int:
     config = parse_args(argv)
     console = Console(stderr=True)  # stdout carries only the final JSON summary
-    if not os.environ.get("PAYGUARD_DEMO_PASSWORD"):
-        console.print("[dim]PAYGUARD_DEMO_PASSWORD not set: using the documented demo password[/dim]")
     try:
         summary = asyncio.run(Simulator(config, console).run())
     except ValueError as exc:

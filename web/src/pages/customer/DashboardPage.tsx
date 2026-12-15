@@ -17,7 +17,7 @@ import { PayeeName } from '@/components/shared/PayeeName';
 import { EmptyState, ErrorState } from '@/components/shared/states';
 import { TimeAgo } from '@/components/shared/misc';
 import { useMyAccounts } from '@/hooks/queries';
-import { maskAccountId } from '@/lib/format';
+import { accountRef } from '@/lib/format';
 import { currencyName, formatMoney } from '@/lib/money';
 import { cn } from '@/lib/utils';
 
@@ -188,10 +188,10 @@ function AccountCard({ account, featured }: { account: AccountResponse; featured
 
       <div className="mt-4 flex items-center justify-between gap-2">
         <span className={cn('inline-flex items-center gap-1 font-mono text-xs', featured ? 'text-indigo-100' : 'text-muted-foreground')}>
-          {maskAccountId(account.id)}
+          {accountRef(account)}
           <CopyButton
-            value={account.id}
-            label="Copy account id"
+            value={account.accountNumber || account.id}
+            label="Copy account number"
             className={featured ? 'text-indigo-100 hover:bg-white/15 hover:text-white' : undefined}
           />
         </span>

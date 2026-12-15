@@ -24,7 +24,14 @@ npm install
 npm run dev          # http://localhost:5173 (proxies /api and /ws to the gateway on :8080)
 ```
 
-Sign in with one of the demo users from the realm (`alice`, `bob`, `carol`, `analyst`, `admin`). Their passwords are documented in the repository README and the realm file; they are never stored in this app.
+Sign in with one of the demo users from the realm: customers `Sanidhya-S`, `Ajit-M`, `Jyesta-V`, `Aakash-D`, `Parth-N`
+(and 30 simulator customers), analysts `Deepika-P` and `Priyanka-S`, admin `Jayanth-A`. Passwords follow the realm
+convention first name + `123!` (`Sanidhya123!`; `Priyanka-S` uses `Priya123!`). Keycloak stores usernames in lower case,
+so any capitalisation works, and the email (`sanidhya.sharma@payguard.com`) works too. The full list is in the repository
+README; passwords are never stored in this app.
+
+Accounts have human account numbers: `PG-000-01-IN` / `PG-000-01-US` for customers and `PGM-000-01-IN` for merchants.
+On **Send money**, the *Account number* tab looks a payee up by number (any case) and shows a masked name to confirm.
 
 | Script | Purpose |
 |---|---|
@@ -130,15 +137,15 @@ src/
 
 ## Testing
 
-- **Unit (Vitest):** money parsing and formatting, status/risk badges, send-money validation, the SSE parser, the API client (problem+json, token refresh on 401, network errors) and live TPS metrics.
+- **Unit (Vitest):** money parsing and formatting, account numbers, status/risk badges, send-money validation, the SSE parser, the API client (problem+json, token refresh on 401, network errors) and live TPS metrics.
 - **End-to-end (Playwright):** with the stack up, `npm run test:e2e` covers a customer sending a payment and watching it complete, and an analyst approving a case. The analyst test creates its own review case via a velocity burst through the dev-only `payguard-cli` direct-grant client.
 
 ```bash
 npx playwright install chromium   # once
-PAYGUARD_DEMO_PASSWORD=<demo password> npm run test:e2e
+npm run test:e2e
 ```
 
-E2E environment variables: `PAYGUARD_BASE_URL` (default `http://localhost:3000`), `PAYGUARD_KEYCLOAK_URL` (`http://localhost:8180`), `PAYGUARD_DEMO_PASSWORD` (defaults to the documented local demo value), `PAYGUARD_E2E_CUSTOMER` (`alice`), `PAYGUARD_E2E_ANALYST` (`analyst`), `PAYGUARD_E2E_SEED_CUSTOMER` / `PAYGUARD_E2E_SEED_ACCOUNT` (`cust05` and its INR account).
+E2E environment variables: `PAYGUARD_BASE_URL` (default `http://localhost:3000`), `PAYGUARD_KEYCLOAK_URL` (`http://localhost:8180`), `PAYGUARD_E2E_CUSTOMER` (`sanidhya-s`), `PAYGUARD_E2E_ANALYST` (`deepika-p`), `PAYGUARD_E2E_SEED_CUSTOMER` / `PAYGUARD_E2E_SEED_ACCOUNT` (`rohan-k` and its INR account `PG-000-06-IN`). Passwords are derived from the realm convention (first name + `123!`), so none has to be passed in.
 
 ---
 

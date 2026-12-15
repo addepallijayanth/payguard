@@ -78,23 +78,30 @@ Then open:
 
 | | URL | Login |
 |---|---|---|
-| App | http://localhost:3000 | `alice` / `PayGuard-2026` (customer), `analyst` / `PayGuard-2026`, `admin` / `PayGuard-2026` |
+| App | http://localhost:3000 | `Sanidhya-S` / `Sanidhya123!` (customer), `Deepika-P` / `Deepika123!` (analyst), `Jayanth-A` / `Jayanth123!` (admin) |
 | Swagger UI | http://localhost:8080/swagger-ui.html | **Authorize** → Keycloak login |
 | Grafana | http://localhost:3001 | anonymous view, or `admin` / `admin` |
 | Kafka UI | http://localhost:8090 | none |
 | Keycloak | http://localhost:8180 | `admin` / `admin` |
 
-These are local demo credentials defined in `infra/keycloak/payguard-realm.json` and `compose.yaml`.
+These are local demo credentials defined in `infra/keycloak/payguard-realm.json` and `compose.yaml`. Every demo
+password is the first name + `123!` (the one exception is `Priyanka-S` / `Priya123!`); usernames are case-insensitive
+and the email (for example `sanidhya.sharma@payguard.com`) works as the username too. All users, account numbers and
+balances are listed in the [README](README.md#quick-start-only-docker-needed).
+
+> **Changed the realm or the seed data?** Keycloak imports the realm and Flyway runs the seed only into empty
+> databases. Recreate the volumes once so the new users and accounts load: `docker compose down -v`, then start again.
 
 ---
 
 ## 4. Take the 5-minute tour
 
-1. **Customer:** log in as `alice` → *Send money* → pay **Fresh Mart Grocery** ₹1,250. Watch the timeline go
-   PENDING → FUNDS_RESERVED → APPROVED → COMPLETED live.
+1. **Customer:** log in as `Sanidhya-S` → *Send money* → pay **Swiggy Instamart** ₹1,250. Watch the timeline go
+   PENDING → FUNDS_RESERVED → APPROVED → COMPLETED live. To pay a person, use the *Account number* tab and type
+   `PG-000-02-IN` (Ajit Mane): the masked name "Ajit M." confirms the payee.
 2. **Trigger fraud:** send another payment and open *Advanced (demo device context)*: set country `KP` (blocked
    country → declined) or send ₹2,00,000 to a merchant you never paid with a new device id (review).
-3. **Analyst:** log out, log in as `analyst` → *Live monitor* and *Cases*. Open the case: the risk gauge, SHAP reasons,
+3. **Analyst:** log out, log in as `Deepika-P` → *Live monitor* and *Cases*. Open the case: the risk gauge, SHAP reasons,
    linked accounts and audit trail. Approve or decline it.
 4. **Traffic:** in a second terminal run the simulator:
    ```powershell
@@ -103,7 +110,7 @@ These are local demo credentials defined in `infra/keycloak/payguard-realm.json`
    The live monitor fills up and cases arrive in the queue.
 5. **Observability:** Grafana → *PayGuard* dashboards; *Explore* → Tempo → search `service.name=payment-service` to
    see one payment's trace across gateway, services and Kafka; click from a trace to its logs.
-6. **Admin:** log in as `admin` → *System health* (ledger reconciles to zero, audit chain valid), *Dead letters*,
+6. **Admin:** log in as `Jayanth-A` → *System health* (ledger reconciles to zero, audit chain valid), *Dead letters*,
    *Fraud rules* (edit a threshold live), *Model insights* (metrics and drift).
 
 ---
@@ -115,7 +122,7 @@ docker compose --profile ai up -d
 ```
 
 The first run pulls two local models (`llama3.2:3b`, about 2 GB, and `nomic-embed-text`, about 270 MB). Follow along with
-`docker compose logs -f ollama-pull`. After that, open a case as `analyst` and use the **AI Copilot** panel: *Generate
+`docker compose logs -f ollama-pull`. After that, open a case as `Deepika-P` and use the **AI Copilot** panel: *Generate
 summary*, *Draft SAR*, or chat ("Is this consistent with card testing?").
 
 - A bigger model gives better answers if you have the RAM: set `PAYGUARD_AI_CHAT_MODEL=qwen2.5:7b` in a `.env` file

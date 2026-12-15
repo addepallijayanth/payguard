@@ -332,7 +332,7 @@ if [ "$WITH_ARGOCD" = "true" ]; then
   echo "  Argo CD         kubectl --context ${KUBE_CONTEXT} port-forward svc/argocd-server -n argocd 8088:80  ->  http://localhost:8088"
   echo "                  user admin; password: kubectl --context ${KUBE_CONTEXT} -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d"
 fi
-printf '\n  Demo users: alice, bob, carol (customers), analyst, admin; password PayGuard-2026 (local demo value).\n\n'
+printf '\n  Demo users (local demo values): customer Sanidhya-S / Sanidhya123!, analyst Deepika-P / Deepika123!,\n  admin Jayanth-A / Jayanth123! (full list in README.md).\n\n'
 printf '  Next steps:\n'
 printf '    newman run postman/PayGuard.postman_collection.json -e postman/environments/kind.postman_environment.json\n'
 printf '    k6 run -e BASE_URL=http://localhost -e KEYCLOAK_URL=http://localhost/auth perf/k6/payment-load.js\n'

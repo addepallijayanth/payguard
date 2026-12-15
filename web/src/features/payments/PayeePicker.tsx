@@ -7,9 +7,9 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/misc';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ErrorState } from '@/components/shared/states';
-import { useMerchants, usePublicAccount } from '@/hooks/queries';
+import { useAccountByNumber, useMerchants, usePublicAccount } from '@/hooks/queries';
 import { mccLabel, mccRisk } from '@/lib/labels';
-import { cn, isUuid } from '@/lib/utils';
+import { cn, isAccountNumber, isUuid, normalizeAccountNumber } from '@/lib/utils';
 
 interface PayeePickerProps {
   mode: 'merchant' | 'account';
@@ -32,7 +32,7 @@ export function PayeePicker({ mode, onModeChange, value, onChange, currency, inv
         </TabsTrigger>
         <TabsTrigger value="account">
           <Hash aria-hidden="true" />
-          Account ID
+          Account number
         </TabsTrigger>
       </TabsList>
       <TabsContent value="merchant">
@@ -74,6 +74,7 @@ function MerchantList({
     return list.filter(
       (m) =>
         m.displayName.toLowerCase().includes(q) ||
+        m.accountNumber.toLowerCase().includes(q) ||
         mccLabel(m.merchantCategory).toLowerCase().includes(q) ||
         (m.merchantCategory ?? '').includes(q),
     );
@@ -99,7 +100,7 @@ function MerchantList({
         <Input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search merchants or categories"
+          placeholder="Search merchants, categories or account numbers"
           className="pl-9"
           aria-label="Search merchants"
         />
@@ -146,6 +147,9 @@ function MerchantList({
                     <span className="truncate">{mccLabel(merchant.merchantCategory)}</span>
                     <RiskDots risk={mccRisk(merchant.merchantCategory)} />
                   </span>
+                  {merchant.accountNumber ? (
+                    <span className="block font-mono text-[11px] text-muted-foreground/80">{merchant.accountNumber}</span>
+                  ) : null}
                 </span>
                 <span className="flex flex-col items-end gap-1">
                   <Badge tone={wrongCurrency ? 'neutral' : 'outline'} className="font-mono text-[10px]">
@@ -174,14 +178,27 @@ function AccountLookup({
 }: Omit<PayeePickerProps, 'mode' | 'onModeChange'>) {
   const [draft, setDraft] = useState(value);
   const trimmed = draft.trim();
-  const valid = isUuid(trimmed);
-  const lookup = usePublicAccount(trimmed, valid);
-  const payee = lookup.data && lookup.data.id === trimmed ? lookup.data : null;
+  // Payers normally type the account number (PG-000-02-IN); a full account ID (UUID) still works.
+  const byId = isUuid(trimmed);
+  const byNumber = !byId && isAccountNumber(trimmed);
+  const number = byNumber ? normalizeAccountNumber(trimmed) : '';
+  const valid = byId || byNumber;
+  const idLookup = usePublicAccount(trimmed, byId);
+  const numberLookup = useAccountByNumber(number, byNumber);
+  const lookup = byNumber ? numberLookup : idLookup;
+  const payee = byNumber
+    ? numberLookup.data && numberLookup.data.accountNumber === number
+      ? numberLookup.data
+      : null
+    : idLookup.data && idLookup.data.id === trimmed
+      ? idLookup.data
+      : null;
   const notFound = isApiError(lookup.error) && (lookup.error.status === 404 || lookup.error.status === 400);
 
   const handleChange = (next: string) => {
     setDraft(next);
-    // Push the id up immediately; the payee details follow once the lookup resolves.
+    // Push the input up immediately (an account ID is usable as is); the resolved account ID and the
+    // payee details follow once the lookup resolves.
     onChange(next.trim(), null);
   };
 
@@ -199,25 +216,31 @@ function AccountLookup({
       <Input
         value={draft}
         onChange={(e) => handleChange(e.target.value)}
-        placeholder="e.g. a1000000-0000-4000-8000-000000000002"
+        placeholder="e.g. PG-000-02-IN"
         className="font-mono text-[13px]"
-        aria-label="Payee account ID"
+        aria-label="Payee account number"
         aria-invalid={invalid || (trimmed !== '' && !valid) || undefined}
         aria-describedby={describedBy}
         autoComplete="off"
         spellCheck={false}
       />
       {trimmed === '' ? (
-        <p className="text-xs text-muted-foreground">Paste the account ID the payee shared with you. We show a masked name so you can confirm it.</p>
+        <p className="text-xs text-muted-foreground">
+          Enter the account number the payee shared with you. We show a masked name so you can confirm it.
+        </p>
       ) : !valid ? (
-        <p className="text-xs text-muted-foreground">An account ID is a UUID: 32 hex digits in 5 groups.</p>
+        <p className="text-xs text-muted-foreground">
+          An account number looks like <span className="font-mono">PG-000-02-IN</span> (merchants{' '}
+          <span className="font-mono">PGM-000-01-IN</span>). A full account ID (UUID) works too.
+        </p>
       ) : lookup.isLoading ? (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
           <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> Looking up the account…
         </p>
       ) : notFound ? (
         <p className="flex items-center gap-2 text-sm text-rose-600 dark:text-rose-400">
-          <CircleAlert className="size-4" aria-hidden="true" /> No PayGuard account was found with this ID.
+          <CircleAlert className="size-4" aria-hidden="true" /> No PayGuard account was found with this{' '}
+          {byNumber ? 'number' : 'ID'}.
         </p>
       ) : lookup.error ? (
         <ErrorState error={lookup.error} onRetry={() => void lookup.refetch()} compact />
@@ -229,6 +252,7 @@ function AccountLookup({
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium">{payee.displayName}</p>
             <p className="text-xs text-muted-foreground">
+              {payee.accountNumber ? <span className="font-mono">{payee.accountNumber} · </span> : null}
               {payee.type === 'MERCHANT' ? mccLabel(payee.merchantCategory) : 'Personal account'} · {payee.currency}
             </p>
           </div>

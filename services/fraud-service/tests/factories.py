@@ -23,12 +23,12 @@ from app.rules.manager import RulesManager
 from app.schemas import ScoreRisk
 from app.scoring import ScoringService
 
-ALICE_INR = "a1000000-0000-4000-8000-000000000001"
-BOB_INR = "a1000000-0000-4000-8000-000000000002"
-CAROL_INR = "a1000000-0000-4000-8000-000000000003"
-CUST01_INR = "a2000000-0000-4000-8000-000000000001"
-FRESHMART = "b1000000-0000-4000-8000-000000000001"
-GIFTCARDS = "b1000000-0000-4000-8000-000000000008"
+SANIDHYA_INR = "a1000000-0000-4000-8000-000000000001"  # PG-000-01-IN
+AJIT_INR = "a1000000-0000-4000-8000-000000000002"  # PG-000-02-IN
+JYESTA_INR = "a1000000-0000-4000-8000-000000000003"  # PG-000-03-IN
+ROHAN_INR = "a1000000-0000-4000-8000-000000000006"  # PG-000-06-IN
+SWIGGY_INSTAMART = "b1000000-0000-4000-8000-000000000001"  # PGM-000-01-IN, MCC 5411
+GOOGLE_PLAY = "b1000000-0000-4000-8000-000000000008"  # PGM-000-08-IN, MCC 5815
 BASE_TIME = datetime(2026, 12, 9, 10, 0, tzinfo=UTC)
 BASE_MS = to_epoch_ms(BASE_TIME)
 SECOND = 1_000
@@ -43,14 +43,14 @@ def new_id() -> str:
 def make_attempt(offset_ms: int = 0, **overrides: Any) -> PaymentAttempt:
     values: dict[str, Any] = {
         "payment_id": new_id(),
-        "customer_id": "alice",
-        "from_account_id": ALICE_INR,
-        "to_account_id": FRESHMART,
+        "customer_id": "sanidhya-s",
+        "from_account_id": SANIDHYA_INR,
+        "to_account_id": SWIGGY_INSTAMART,
         "amount_minor": 125_050,
         "currency": "INR",
         "channel": "WEB",
         "merchant_category": "5411",
-        "device_id": "dev-alice-1",
+        "device_id": "dev-sanidhya-1",
         "ip_address": "49.36.10.20",
         "country": "IN",
         "occurred_at_ms": BASE_MS + offset_ms,
@@ -75,14 +75,14 @@ def score_risk_payload(**overrides: Any) -> dict[str, Any]:
     """A ScoreRisk payload as payment-service publishes it (camelCase)."""
     payload: dict[str, Any] = {
         "paymentId": new_id(),
-        "customerId": "alice",
-        "fromAccountId": ALICE_INR,
-        "toAccountId": FRESHMART,
+        "customerId": "sanidhya-s",
+        "fromAccountId": SANIDHYA_INR,
+        "toAccountId": SWIGGY_INSTAMART,
         "amountMinor": 125_050,
         "currency": "INR",
         "channel": "WEB",
         "merchantCategory": "5411",
-        "deviceId": "dev-alice-1",
+        "deviceId": "dev-sanidhya-1",
         "ipAddress": "49.36.10.20",
         "country": "IN",
         "initiatedAt": format_instant(BASE_TIME),
@@ -120,9 +120,9 @@ def envelope(event_type: str, payload: dict[str, Any], **overrides: Any) -> dict
 def payment_status_payload(**overrides: Any) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "paymentId": new_id(),
-        "customerId": "alice",
-        "fromAccountId": ALICE_INR,
-        "toAccountId": FRESHMART,
+        "customerId": "sanidhya-s",
+        "fromAccountId": SANIDHYA_INR,
+        "toAccountId": SWIGGY_INSTAMART,
         "amountMinor": 125_050,
         "currency": "INR",
         "previousStatus": "APPROVED",
@@ -133,7 +133,7 @@ def payment_status_payload(**overrides: Any) -> dict[str, Any]:
         "channel": "WEB",
         "merchantCategory": "5411",
         "country": "IN",
-        "deviceId": "dev-alice-1",
+        "deviceId": "dev-sanidhya-1",
         "caseId": None,
         "createdAt": format_instant(BASE_TIME),
         "updatedAt": at(2 * SECOND),
@@ -147,7 +147,7 @@ def case_resolved_payload(payment_id: str, **overrides: Any) -> dict[str, Any]:
         "caseId": new_id(),
         "paymentId": payment_id,
         "resolution": "DECLINED",
-        "decidedBy": "analyst",
+        "decidedBy": "deepika-p",
         "note": "Confirmed with the customer",
         "confirmedFraud": True,
     }

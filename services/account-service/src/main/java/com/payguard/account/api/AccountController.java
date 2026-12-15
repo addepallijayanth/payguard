@@ -48,12 +48,13 @@ public class AccountController {
 
     @GetMapping
     @PreAuthorize(Roles.IS_STAFF)
-    @Operation(summary = "Search accounts (analyst/admin)")
+    @Operation(summary = "Search accounts by owner, account number or type (analyst/admin)")
     public PageResponse<AccountResponse> search(@RequestParam(required = false) String ownerId,
+                                                @RequestParam(required = false) String accountNumber,
                                                 @RequestParam(required = false) AccountType type,
                                                 @RequestParam(required = false) Integer page,
                                                 @RequestParam(required = false) Integer size) {
-        return accounts.search(ownerId, type, PageResponse.page(page), PageResponse.size(size));
+        return accounts.search(ownerId, accountNumber, type, PageResponse.page(page), PageResponse.size(size));
     }
 
     @GetMapping("/merchants")
@@ -61,6 +62,13 @@ public class AccountController {
     @Operation(summary = "Merchant directory (payees)")
     public List<MerchantResponse> merchants() {
         return accounts.merchants();
+    }
+
+    @GetMapping("/lookup")
+    @PreAuthorize(Roles.IS_AUTHENTICATED)
+    @Operation(summary = "Beneficiary lookup by account number (e.g. PG-000-02-IN), masked like /{id}/public")
+    public PublicAccountResponse lookup(@RequestParam String accountNumber) {
+        return accounts.publicViewByNumber(accountNumber);
     }
 
     @GetMapping("/{id}")

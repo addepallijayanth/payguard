@@ -28,6 +28,7 @@ import com.payguard.platform.id.UuidV7;
  */
 class LedgerConcurrencyIT extends AbstractPostgresIT {
 
+    /** Swiggy Instamart, PGM-000-01-IN (seed data). */
     private static final UUID MERCHANT = UUID.fromString("b1000000-0000-4000-8000-000000000001");
 
     @Autowired
@@ -130,11 +131,14 @@ class LedgerConcurrencyIT extends AbstractPostgresIT {
 
     private UUID newFundedAccount(long openingMinor) {
         UUID id = UuidV7.generate();
+        // Account numbers are unique: derive one from the random part of the UUIDv7 ("IT-" + 20 hex digits).
+        String accountNumber = "IT-" + id.toString().replace("-", "").substring(12);
         jdbc.sql("""
-                        INSERT INTO account (id, owner_id, owner_name, account_type, currency)
-                        VALUES (:id, 'it-user', 'Integration Test', 'CUSTOMER', 'INR')
+                        INSERT INTO account (id, account_number, owner_id, owner_name, account_type, currency)
+                        VALUES (:id, :accountNumber, 'it-user', 'Integration Test', 'CUSTOMER', 'INR')
                         """)
                 .param("id", id)
+                .param("accountNumber", accountNumber)
                 .update();
         ledger.deposit(id, openingMinor, "integration test", "test");
         return id;

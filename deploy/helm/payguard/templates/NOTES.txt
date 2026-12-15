@@ -14,7 +14,9 @@ URLs (one origin, path-based routing through the Gateway API):
   Grafana       {{ include "payguard.appUrl" . }}/grafana/
 {{- end }}
 
-Demo users: alice, bob, carol (customers), analyst, admin; password: local demo value from the realm file.
+Demo users (password = first name + 123!, local demo values from the realm file):
+  customers sanidhya-s, ajit-m, jyesta-v, aakash-d, parth-n; analysts priyanka-s (Priya123!), deepika-p;
+  admin + analyst jayanth-a. The simulator Job drives 30 more customers (rohan-k .. bhavana-r).
 
 Watch it come up:
   kubectl get pods -n {{ .Release.Namespace }} -w

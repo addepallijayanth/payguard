@@ -8,6 +8,7 @@ export const queryKeys = {
     list: (params: AccountListParams) => ['accounts', 'list', params] as const,
     detail: (id: string) => ['accounts', 'detail', id] as const,
     public: (id: string) => ['accounts', 'public', id] as const,
+    byNumber: (accountNumber: string) => ['accounts', 'by-number', accountNumber] as const,
     ledger: (id: string, page: number, size: number) => ['accounts', 'ledger', id, page, size] as const,
     holds: (id: string) => ['accounts', 'holds', id] as const,
     merchants: () => ['accounts', 'merchants'] as const,

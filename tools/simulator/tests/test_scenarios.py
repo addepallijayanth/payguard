@@ -4,10 +4,17 @@ from collections import Counter
 
 import pytest
 
-from simulator.directory import SEED_MERCHANTS, Directory, parse_accounts, seed_accounts
+from simulator.directory import (
+    MAIN_CUSTOMERS,
+    SEED_MERCHANTS,
+    SIMULATOR_CUSTOMERS,
+    Directory,
+    parse_accounts,
+    seed_accounts,
+)
 from simulator.scenarios import BLOCKED_COUNTRIES, FRAUD_SCENARIOS, ScenarioPlanner, money
 
-USERS = [*(f"cust{number:02d}" for number in range(1, 21)), "alice", "bob", "carol"]
+USERS = [*SIMULATOR_CUSTOMERS, *MAIN_CUSTOMERS]
 MERCHANT_MCC = {merchant.id: merchant.merchant_category for merchant in SEED_MERCHANTS}
 
 
@@ -20,19 +27,33 @@ def planner(seed: int = 7, **kwargs: object) -> ScenarioPlanner:
 
 
 def test_seed_accounts_follow_the_contract() -> None:
-    assert [account.id for account in seed_accounts("alice")] == [
-        "a1000000-0000-4000-8000-000000000001",
-        "a1000000-0000-4000-8000-000000000101",
+    # PG-000-01-IN / PG-000-01-US
+    assert [(account.id, account.currency) for account in seed_accounts("sanidhya-s")] == [
+        ("a1000000-0000-4000-8000-000000000001", "INR"),
+        ("a1000000-0000-4000-8000-000000000101", "USD"),
     ]
-    assert seed_accounts("cust07")[0].id == "a2000000-0000-4000-8000-000000000007"
+    # PG-000-07-IN, an INR-only simulator customer
+    assert [account.id for account in seed_accounts("ananya-i")] == ["a1000000-0000-4000-8000-000000000007"]
+    # PG-000-35-IN, the last simulator customer
+    assert seed_accounts("bhavana-r")[0].id == "a1000000-0000-4000-8000-000000000035"
     assert seed_accounts("nobody") == ()
+    assert len(SIMULATOR_CUSTOMERS) == 30
+    assert len(set(MAIN_CUSTOMERS) | set(SIMULATOR_CUSTOMERS)) == 35
+
+
+def test_seed_merchants_follow_the_contract() -> None:
+    by_id = {merchant.id: merchant for merchant in SEED_MERCHANTS}
+    assert len({merchant.owner for merchant in SEED_MERCHANTS}) == 15
+    assert by_id["b1000000-0000-4000-8000-000000000001"].merchant_category == "5411"  # PGM-000-01-IN
+    assert by_id["b1000000-0000-4000-8000-000000000115"].currency == "USD"  # PGM-000-15-US
+    assert {merchant.merchant_category for merchant in SEED_MERCHANTS} >= {"5815", "7995", "6051", "5944"}
 
 
 def test_parse_accounts_accepts_lists_and_pages() -> None:
-    item = {"id": "x", "ownerId": "alice", "currency": "INR", "status": "ACTIVE", "availableMinor": 500}
+    item = {"id": "x", "ownerId": "sanidhya-s", "currency": "INR", "status": "ACTIVE", "availableMinor": 500}
     frozen = item | {"id": "y", "status": "FROZEN"}
-    assert [account.id for account in parse_accounts([item, frozen], "alice")] == ["x"]
-    assert parse_accounts({"content": [item]}, "alice")[0].available_minor == 500
+    assert [account.id for account in parse_accounts([item, frozen], "sanidhya-s")] == ["x"]
+    assert parse_accounts({"content": [item]}, "sanidhya-s")[0].available_minor == 500
 
 
 def test_same_seed_gives_the_same_traffic() -> None:

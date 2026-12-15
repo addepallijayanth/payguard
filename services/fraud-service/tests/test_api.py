@@ -14,7 +14,7 @@ from app.auth import TokenVerifier
 from app.config import Settings
 from app.features.definitions import FEATURE_NAMES
 from app.main import create_app
-from factories import ALICE_INR, BOB_INR, assert_valid, make_command, new_id, score_risk_payload
+from factories import AJIT_INR, SANIDHYA_INR, assert_valid, make_command, new_id, score_risk_payload
 
 
 def score_for_real(client: TestClient, **overrides: Any) -> dict[str, Any]:
@@ -140,13 +140,13 @@ def test_model_info_in_rules_only_mode(client: TestClient) -> None:
 
 
 def test_network_graph_after_scoring(client: TestClient) -> None:
-    score_for_real(client, fromAccountId=ALICE_INR, deviceId="shared-device")
-    score_for_real(client, fromAccountId=BOB_INR, deviceId="shared-device", customerId="bob")
-    graph = client.get(f"/api/fraud/network/{ALICE_INR}").json()
-    assert graph["accountId"] == ALICE_INR
+    score_for_real(client, fromAccountId=SANIDHYA_INR, deviceId="shared-device")
+    score_for_real(client, fromAccountId=AJIT_INR, deviceId="shared-device", customerId="ajit-m")
+    graph = client.get(f"/api/fraud/network/{SANIDHYA_INR}").json()
+    assert graph["accountId"] == SANIDHYA_INR
     assert graph["linkedAccountCount"] == 1
     assert {node["type"] for node in graph["nodes"]} == {"ACCOUNT", "DEVICE", "IP"}
-    assert {"source": BOB_INR, "target": "device:shared-device", "type": "USED_DEVICE"} in graph["edges"]
+    assert {"source": AJIT_INR, "target": "device:shared-device", "type": "USED_DEVICE"} in graph["edges"]
 
 
 def test_drift_endpoint_shape(client: TestClient) -> None:
@@ -203,7 +203,7 @@ def token(settings: Settings, private_key: rsa.RSAPrivateKey) -> Callable[..., s
             "iss": settings.jwt_issuer,
             "aud": ["payguard-api", "account"],
             "sub": "user-1",
-            "preferred_username": "analyst",
+            "preferred_username": "deepika-p",
             "iat": now,
             "exp": now + 300,
             "realm_access": {"roles": list(roles)},
@@ -236,7 +236,7 @@ def test_roles_are_enforced(secured: TestClient, token: Callable[..., str]) -> N
     rules = secured.get("/api/fraud/rules", headers=analyst)
     assert rules.status_code == 200
     assert secured.put("/api/fraud/rules", json=rules.json(), headers=analyst).status_code == 403
-    admin = bearer(token("ADMIN", preferred_username="admin"))
+    admin = bearer(token("ADMIN", preferred_username="jayanth-a"))
     assert secured.put("/api/fraud/rules", json=rules.json(), headers=admin).status_code == 200
 
 

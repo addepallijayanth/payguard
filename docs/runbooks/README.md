@@ -19,7 +19,7 @@ What to do when an alert fires or a user reports a problem. Every Prometheus ale
 ## Conventions
 
 * Commands are given for **Docker Compose** (laptop) and **Kubernetes** (kind/AKS, namespace `payguard`).
-* Tokens for API calls: `TOKEN=$(curl -s -X POST http://localhost:8180/realms/payguard/protocol/openid-connect/token -d grant_type=password -d client_id=payguard-cli -d username=admin -d password=PayGuard-2026 | jq -r .access_token)`
+* Tokens for API calls: `TOKEN=$(curl -s -X POST http://localhost:8180/realms/payguard/protocol/openid-connect/token -d grant_type=password -d client_id=payguard-cli -d username=jayanth-a -d 'password=Jayanth123!' | jq -r .access_token)`
   (Compose; on kind use `http://localhost/auth/realms/...`; demo credentials only).
 * Dashboards: *PayGuard - Payments*, *PayGuard - Fraud detection*, *PayGuard - Platform* (Grafana http://localhost:3001
   with Compose, http://localhost/grafana/ on kind).

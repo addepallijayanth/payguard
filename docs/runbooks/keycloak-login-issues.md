@@ -24,6 +24,7 @@ PKCE error, Swagger "Authorize" fails. There is no dedicated alert; `PayGuardSer
 | Login page loads without styles, or redirects to the wrong host | Keycloak hostname settings (`KC_HOSTNAME`, `KC_HTTP_RELATIVE_PATH=/auth` on Kubernetes) do not match the public URL | Fix the env in the chart/compose, restart Keycloak |
 | 401 only right after Keycloak restarted (dev mode) | Dev mode keeps keys in its in-memory/H2 database; a new pod has new signing keys and old tokens are invalid | Log in again; services refresh JWKS automatically |
 | "Account is not fully set up" / invalid credentials for demo users | Realm not imported (Keycloak started without the realm file or the ConfigMap is missing) | Compose: check the volume mount; kind: `kubectl get cm payguard-keycloak-realm -n payguard`, re-run bootstrap |
+| Old demo users still log in but the users in the current realm file do not | The realm is imported only once, into an empty database; later edits of `payguard-realm.json` are ignored | Compose: `docker compose down -v` (drops all local data) and start again; kind: delete the Keycloak database/pod and re-run bootstrap |
 | Tokens rejected as expired immediately | Clock skew between machines (VM sleep) | Restart Docker Desktop / resync the VM clock |
 
 ## Checks
@@ -35,7 +36,7 @@ curl -s http://localhost/auth/realms/payguard/.well-known/openid-configuration |
 
 # A token and its claims (demo credentials)
 TOKEN=$(curl -s -X POST http://localhost:8180/realms/payguard/protocol/openid-connect/token \
-  -d grant_type=password -d client_id=payguard-cli -d username=alice -d password=PayGuard-2026 | jq -r .access_token)
+  -d grant_type=password -d client_id=payguard-cli -d username=sanidhya-s -d 'password=Sanidhya123!' | jq -r .access_token)
 echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null | jq '{iss, aud, preferred_username, realm_access}'
 
 # Keycloak health (management port)

@@ -11,9 +11,9 @@ from app.kafka.envelope import GROUP_FEEDBACK, GROUP_SCORING
 from app.kafka.handlers import FeedbackHandler, RiskCommandHandler
 from app.schemas import EventEnvelope
 from factories import (
-    ALICE_INR,
     BASE_TIME,
-    FRESHMART,
+    SANIDHYA_INR,
+    SWIGGY_INSTAMART,
     FakeRecord,
     RecordingProducer,
     build_scoring_stack,
@@ -133,14 +133,14 @@ async def test_completed_payments_update_the_profile(redis: Any) -> None:
 
     attempt = PaymentAttempt(
         payment_id="p-next",
-        customer_id="alice",
-        from_account_id=ALICE_INR,
-        to_account_id=FRESHMART,
+        customer_id="sanidhya-s",
+        from_account_id=SANIDHYA_INR,
+        to_account_id=SWIGGY_INSTAMART,
         amount_minor=125_050,
         currency="INR",
         channel="WEB",
         merchant_category="5411",
-        device_id="dev-alice-1",
+        device_id="dev-sanidhya-1",
         ip_address="49.36.10.20",
         country="IN",
         occurred_at_ms=to_epoch_ms(BASE_TIME) + 60_000,

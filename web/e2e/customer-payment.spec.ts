@@ -11,7 +11,7 @@ test.describe('Customer', () => {
     // The first active INR account is pre-selected.
     await expect(page.getByLabel('From account')).toContainText('INR');
 
-    await page.getByRole('radio', { name: /Fresh Mart Grocery/ }).click();
+    await page.getByRole('radio', { name: /Swiggy Instamart/ }).click();
     await page.getByLabel('Amount').fill('125.50');
     await page.getByLabel(/Description/).fill(`E2E groceries ${Date.now()}`);
     await page.getByRole('button', { name: 'Send payment', exact: true }).click();

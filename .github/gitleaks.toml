@@ -11,6 +11,8 @@ useDefault = true
 description = "Documented local demo credentials (never used outside a laptop or CI)"
 regexes = [
   '''PayGuard-2026''',
+  # Demo realm users follow the documented convention first name + "123!" (e.g. Sanidhya123!).
+  '''\b[A-Z][a-z]{2,15}123!''',
   '''dev-only-[a-z0-9-]+''',
   '''local-demo-[a-z0-9-]+''',
   '''\b(accounts|payments|cases|copilot|mlflow|debezium)_pw\b''',

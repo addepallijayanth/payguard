@@ -8,7 +8,8 @@ exactly as a client would.
 | `k6/smoke.js` | Prove the stack works end to end (after `up`, after a deploy, nightly in CI) | 2 VUs, 10 journeys: accounts, payees, idempotent payment + replay, poll until the saga settles | errors < 1%, checks > 99%, p95 < 1 s |
 | `k6/payment-load.js` | Measure throughput and latency of payment creation | Open model (`ramping-arrival-rate`): 1 min warm-up at 40% of peak, 2 min ramp, sustain at `PEAK_RATE` (default 50 payments/s for 3 min), 30 s ramp-down | `http_req_failed < 1%`, POST p95 < 300 ms, p99 < 800 ms, checks > 99% |
 
-`payment-load.js` logs in `cust01`..`cust20` once in `setup()` (Keycloak password grant, client `payguard-cli`), then
+`payment-load.js` logs in the 30 simulator customers (`rohan-k` .. `bhavana-r`, password = first name + `123!`) once in
+`setup()` (Keycloak password grant, client `payguard-cli`), then
 every iteration sends `POST /api/payments` with a fresh `Idempotency-Key`: 70% to low-risk merchants, 30%
 person-to-person to the next customer (balances keep circulating), amounts 1.00-20.00 INR. A VU re-logs in on `401`,
 so long runs survive the 15-minute token lifetime.
@@ -47,10 +48,9 @@ PowerShell: `$env:K6_WEB_DASHBOARD="true"; k6 run perf/k6/payment-load.js` (open
 |---|---|---|
 | `BASE_URL` | `http://localhost:8080` | API gateway |
 | `KEYCLOAK_URL` | `http://localhost:8180` | Keycloak (public URL; must match the token issuer the services expect) |
-| `PAYGUARD_DEMO_PASSWORD` | `PayGuard-2026` | Demo users' password (local test value from the realm file) |
 | `PEAK_RATE` | `50` | Payments per second at peak (load test) |
 | `SUSTAIN` | `3m` | How long to hold the peak |
-| `CUSTOMERS` | `20` | How many of `cust01`..`cust20` send payments |
+| `CUSTOMERS` | `30` | How many of the 30 simulator customers send payments |
 | `SUMMARY_DIR` | `perf/results` | Where `handleSummary` writes JSON and text summaries |
 
 The exit code is non-zero when a threshold fails, so the scripts can gate a pipeline.
@@ -73,13 +73,13 @@ The exit code is non-zero when a threshold fails, so the scripts can gate a pipe
 * **The API is asynchronous.** `POST /api/payments` returns `202` after the payment and its outbox event are committed;
   the saga (reserve, score, settle) runs afterwards over Kafka. The HTTP latency is the client-facing latency; the
   *end-to-end* latency is the `payguard_payment_e2e_seconds` histogram on the Payments dashboard. Report both.
-* **Most load-test payments end in REVIEW, and that is expected.** There are only 23 demo customers (alice, bob, carol,
-  cust01..cust20) and `VELOCITY_BURST` reviews any account paying more than 5 times a minute, so any traffic above
-  roughly 2 payments/s trips the rule. At 50 payments/s each of the 20 load customers pays ~150 times a minute, far
+* **Most load-test payments end in REVIEW, and that is expected.** There are only 35 demo customers (5 main, 30 for
+  the simulator and load tests) and `VELOCITY_BURST` reviews any account paying more than 5 times a minute, so any traffic
+  above roughly 2 payments/s trips the rule. At 50 payments/s each of the 30 load customers pays ~100 times a minute, far
   beyond human behaviour: the fraud engine correctly sends most payments to review and the case queue grows. The test
   measures API and pipeline throughput, not the business mix; use the simulator
   (`docker compose --profile sim up simulator`) at a low rate for realistic approve/review/decline ratios.
-* **Rate limit:** the gateway allows 50 requests/s per user (burst 100). With 20 customers the default peak is ~2.5/s per
+* **Rate limit:** the gateway allows 50 requests/s per user (burst 100). With 30 customers the default peak is ~1.7/s per
   user; beyond ~1,000 payments/s you would be measuring the rate limiter.
 * **The laptop is the load generator too.** k6, 20+ containers and the JVMs share the same CPU. Close other apps, give
   Docker enough memory (12 GB+), run the test twice and keep the second run (warm JIT, warm caches).

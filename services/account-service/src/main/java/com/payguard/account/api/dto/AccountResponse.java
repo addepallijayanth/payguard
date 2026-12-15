@@ -8,8 +8,10 @@ import com.payguard.platform.money.Money;
 
 public record AccountResponse(
         UUID id,
+        String accountNumber,
         String ownerId,
         String ownerName,
+        String email,
         String type,
         String currency,
         long availableMinor,
@@ -26,8 +28,10 @@ public record AccountResponse(
         String currency = account.getCurrency();
         return new AccountResponse(
                 account.getId(),
+                account.getAccountNumber(),
                 account.getOwnerId(),
                 account.getOwnerName(),
+                account.getEmail(),
                 account.getType().name(),
                 currency,
                 account.getAvailableMinor(),

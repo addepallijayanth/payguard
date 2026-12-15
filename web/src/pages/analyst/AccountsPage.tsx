@@ -17,7 +17,7 @@ import { PageHeader } from '@/components/shared/PageHeader';
 import { EmptyState } from '@/components/shared/states';
 import { useDebouncedValue } from '@/hooks/useDocumentTitle';
 import { mccLabel } from '@/lib/labels';
-import { isUuid } from '@/lib/utils';
+import { isAccountNumber, isUuid, normalizeAccountNumber } from '@/lib/utils';
 
 const ALL = 'ALL';
 const TYPES = ['CUSTOMER', 'MERCHANT', 'SYSTEM'];
@@ -29,10 +29,11 @@ function accountTypeTone(type: string): 'primary' | 'neutral' | 'info' {
 export default function AccountsPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const [draft, setDraft] = useState(params.get('owner') ?? '');
+  const [draft, setDraft] = useState(params.get('owner') ?? params.get('number') ?? '');
   const debounced = useDebouncedValue(draft.trim(), 350);
 
   const owner = params.get('owner') ?? '';
+  const number = params.get('number') ?? '';
   const type = params.get('type') ?? ALL;
   const page = Math.max(0, Number(params.get('page') ?? 0) || 0);
   const size = Number(params.get('size') ?? 20) || 20;
@@ -47,17 +48,30 @@ export default function AccountsPage() {
     setParams(next, { replace: true });
   };
 
-  // Debounced owner search (UUIDs are handled as "jump to account" on submit instead).
+  // Debounced search: an account number (PG-000-01-IN) filters by number, anything else by owner id.
+  // UUIDs are handled as "jump to account" on submit instead.
   useEffect(() => {
-    if (isUuid(debounced) || debounced === owner) return;
+    if (isUuid(debounced)) return;
+    const byNumber = isAccountNumber(debounced);
+    const nextOwner = byNumber ? '' : debounced;
+    const nextNumber = byNumber ? normalizeAccountNumber(debounced) : '';
+    if (nextOwner === owner && nextNumber === number) return;
     const next = new URLSearchParams(params);
-    if (debounced) next.set('owner', debounced);
+    if (nextOwner) next.set('owner', nextOwner);
     else next.delete('owner');
+    if (nextNumber) next.set('number', nextNumber);
+    else next.delete('number');
     next.delete('page');
     setParams(next, { replace: true });
-  }, [debounced, owner, params, setParams]);
+  }, [debounced, owner, number, params, setParams]);
 
-  const query: AccountListParams = { ownerId: owner || undefined, type: type === ALL ? undefined : type, page, size };
+  const query: AccountListParams = {
+    ownerId: owner || undefined,
+    accountNumber: number || undefined,
+    type: type === ALL ? undefined : type,
+    page,
+    size,
+  };
   const accounts = useQuery({
     queryKey: queryKeys.accounts.list(query),
     queryFn: ({ signal }) => listAccounts(query, signal),
@@ -71,14 +85,26 @@ export default function AccountsPage() {
   };
 
   const columns: Column<AccountResponse>[] = [
-    { id: 'id', header: 'Account', cell: (a) => <IdText id={a.id} /> },
+    {
+      id: 'id',
+      header: 'Account',
+      cell: (a) => (
+        <div className="min-w-0">
+          <span className="block font-mono text-xs font-medium whitespace-nowrap">{a.accountNumber}</span>
+          <IdText id={a.id} />
+        </div>
+      ),
+    },
     {
       id: 'owner',
       header: 'Owner',
       cell: (a) => (
         <div className="min-w-0">
           <span className="block truncate font-medium">{a.ownerName ?? a.ownerId}</span>
-          <span className="block text-xs text-muted-foreground">@{a.ownerId}</span>
+          <span className="block truncate text-xs text-muted-foreground">
+            @{a.ownerId}
+            {a.email ? ` · ${a.email}` : ''}
+          </span>
         </div>
       ),
     },
@@ -131,9 +157,9 @@ export default function AccountsPage() {
             <Input
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder="Owner id (e.g. alice) or paste an account ID"
+              placeholder="Owner id (sanidhya-s), account number (PG-000-01-IN) or account ID"
               className="pl-9"
-              aria-label="Search by owner id or account id"
+              aria-label="Search by owner id, account number or account id"
             />
           </div>
           <Select value={type} onValueChange={(v) => update({ type: v })}>
@@ -154,14 +180,14 @@ export default function AccountsPage() {
               Open account
             </Button>
           ) : null}
-          {owner || type !== ALL ? (
+          {owner || number || type !== ALL ? (
             <Button
               type="button"
               variant="ghost"
               size="sm"
               onClick={() => {
                 setDraft('');
-                update({ owner: null, type: null });
+                update({ owner: null, number: null, type: null });
               }}
             >
               <X aria-hidden="true" /> Clear
@@ -178,7 +204,7 @@ export default function AccountsPage() {
           onRowClick={(a) => navigate(`/analyst/accounts/${a.id}`)}
           rowLabel={(a) => `Account of ${a.ownerName ?? a.ownerId}`}
           caption="Accounts"
-          empty={<EmptyState icon={Landmark} title="No accounts found" description="Try another owner id or type." compact />}
+          empty={<EmptyState icon={Landmark} title="No accounts found" description="Try another owner id, account number or type." compact />}
         />
         {accounts.data && accounts.data.totalElements > 0 ? (
           <Pagination

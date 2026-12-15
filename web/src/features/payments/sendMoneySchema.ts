@@ -25,7 +25,8 @@ export const CHANNEL_VALUES = ['WEB', 'MOBILE', 'API', 'CARD'] as const;
 export const sendMoneyBaseSchema = z.object({
   fromAccountId: z.string().regex(UUID_PATTERN, 'Choose the account to pay from'),
   payeeMode: z.enum(['merchant', 'account']),
-  toAccountId: z.string().trim().regex(UUID_PATTERN, 'Choose a payee or paste a valid account ID'),
+  // The payee picker resolves an account number (PG-000-02-IN) to the account ID before this runs.
+  toAccountId: z.string().trim().regex(UUID_PATTERN, 'Choose a payee or enter a valid account number'),
   amount: z.string().trim().min(1, 'Enter an amount'),
   description: z.string().trim().max(140, 'Keep the description under 140 characters'),
   channel: z.enum(CHANNEL_VALUES),

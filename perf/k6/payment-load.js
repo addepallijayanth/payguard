@@ -20,14 +20,21 @@ const BASE_URL = __ENV.BASE_URL || 'http://localhost:8080';
 const KEYCLOAK_URL = __ENV.KEYCLOAK_URL || 'http://localhost:8180';
 const REALM = __ENV.REALM || 'payguard';
 const CLIENT_ID = __ENV.CLIENT_ID || 'payguard-cli';
-// Local demo password from infra/keycloak/payguard-realm.json (test value, not a secret).
-const PASSWORD = __ENV.PAYGUARD_DEMO_PASSWORD || 'PayGuard-2026';
-const CUSTOMERS = Math.min(Number(__ENV.CUSTOMERS || 20), 20); // cust01..cust20 exist in the realm and seed data
+// The 30 simulator customers of the realm and seed data (docs/contracts.md section 5), accounts
+// PG-000-06-IN .. PG-000-35-IN. The 5 main demo customers are left alone.
+const SIMULATOR_CUSTOMERS = [
+  'rohan-k', 'ananya-i', 'vikram-s', 'meera-n', 'karthik-s', 'sneha-p', 'aditya-v', 'kavya-h',
+  'rahul-g', 'pooja-j', 'siddharth-r', 'nikita-a', 'manish-t', 'divya-p', 'harsh-m', 'ishita-b',
+  'kunal-c', 'lakshmi-n', 'mohit-s', 'neha-k', 'omkar-d', 'ritu-b', 'suresh-b', 'tanvi-s',
+  'varun-c', 'yamini-k', 'gaurav-m', 'shreya-g', 'abhishek-y', 'bhavana-r',
+];
+const CUSTOMERS = Math.min(Number(__ENV.CUSTOMERS || SIMULATOR_CUSTOMERS.length), SIMULATOR_CUSTOMERS.length);
 const PEAK_RATE = Number(__ENV.PEAK_RATE || 50); // payments per second at peak
 const SUSTAIN = __ENV.SUSTAIN || '3m';
 const SUMMARY_DIR = __ENV.SUMMARY_DIR || 'perf/results';
 
-// Low-risk merchants (seed data, docs/contracts.md section 5): groceries, cafe, utilities, streaming.
+// Low-risk merchants (seed data, docs/contracts.md section 5): Swiggy Instamart (groceries), Zomato (food),
+// Tata Power (utilities), JioHotstar (streaming) = PGM-000-01-IN .. PGM-000-04-IN.
 const MERCHANTS = [
   'b1000000-0000-4000-8000-000000000001',
   'b1000000-0000-4000-8000-000000000002',
@@ -66,9 +73,16 @@ export const options = {
   userAgent: 'payguard-k6/1.0',
 };
 
+// n = 1..30 -> simulator customer n, customer number n + 5 (UUID a1000000-0000-4000-8000-0000000000NN).
 function customer(n) {
-  const nn = String(n).padStart(2, '0');
-  return { user: `cust${nn}`, account: `a2000000-0000-4000-8000-0000000000${nn}` };
+  const number = String(n + 5).padStart(12, '0');
+  return { user: SIMULATOR_CUSTOMERS[n - 1], account: `a1000000-0000-4000-8000-${number}` };
+}
+
+// Demo realm password convention: first name + "123!" (local test values from the realm file, not secrets).
+function demoPassword(user) {
+  const first = user.split('-')[0];
+  return `${first.charAt(0).toUpperCase()}${first.slice(1)}123!`;
 }
 
 function uuid() {
@@ -84,7 +98,7 @@ function uuid() {
 function login(user) {
   const res = http.post(
     `${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect/token`,
-    { grant_type: 'password', client_id: CLIENT_ID, username: user, password: PASSWORD, scope: 'openid' },
+    { grant_type: 'password', client_id: CLIENT_ID, username: user, password: demoPassword(user), scope: 'openid' },
     { tags: { endpoint: 'token' } },
   );
   if (res.status !== 200) {

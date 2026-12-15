@@ -47,10 +47,10 @@ import {
 } from '@/features/payments/sendMoneySchema';
 import { PayeePicker } from '@/features/payments/PayeePicker';
 import { useMerchants, useMyAccounts } from '@/hooks/queries';
-import { maskAccountId } from '@/lib/format';
+import { accountRef, maskAccountId } from '@/lib/format';
 import { CHANNEL_LABELS, CHANNELS, countryName, DEFAULT_BLOCKED_COUNTRIES, mccLabel } from '@/lib/labels';
 import { currencySymbol, formatMoney, parseAmountToMinor } from '@/lib/money';
-import { cn } from '@/lib/utils';
+import { cn, isUuid } from '@/lib/utils';
 import { randomDeviceId, uuid } from '@/lib/uuid';
 
 interface Attempt {
@@ -82,13 +82,13 @@ interface Scenario {
   newDevice?: boolean;
 }
 
-/** Demo presets that exercise the fraud rules from contracts section 9. */
+/** Demo presets that exercise the fraud rules from contracts section 9 (merchants from the seed data). */
 const SCENARIOS: Scenario[] = [
   {
     id: 'everyday',
     label: 'Everyday purchase',
-    hint: 'Low-risk grocery payment: approves and settles instantly',
-    merchantId: 'b1000000-0000-4000-8000-000000000001',
+    hint: 'Low-risk grocery order at Swiggy Instamart: approves and settles instantly',
+    merchantId: 'b1000000-0000-4000-8000-000000000001', // Swiggy Instamart, PGM-000-01-IN
     amount: '850.00',
     description: 'Weekly groceries',
     channel: 'WEB',
@@ -97,8 +97,8 @@ const SCENARIOS: Scenario[] = [
   {
     id: 'crypto',
     label: 'High-risk merchant',
-    hint: 'Crypto exchange, new device, API channel: likely review',
-    merchantId: 'b1000000-0000-4000-8000-000000000010',
+    hint: 'CoinDCX crypto exchange, new device, API channel: likely review',
+    merchantId: 'b1000000-0000-4000-8000-000000000010', // CoinDCX, PGM-000-10-IN
     amount: '45000.00',
     description: 'Crypto top-up',
     channel: 'API',
@@ -108,10 +108,10 @@ const SCENARIOS: Scenario[] = [
   {
     id: 'giftcards',
     label: 'Gift-card structuring',
-    hint: 'Round amount at a gift-card merchant from a new device',
-    merchantId: 'b1000000-0000-4000-8000-000000000008',
+    hint: 'Round amount of Google Play gift cards from a new device',
+    merchantId: 'b1000000-0000-4000-8000-000000000008', // Google Play, PGM-000-08-IN
     amount: '10000.00',
-    description: 'Gift cards',
+    description: 'Google Play gift cards',
     channel: 'MOBILE',
     country: 'IN',
     newDevice: true,
@@ -120,9 +120,9 @@ const SCENARIOS: Scenario[] = [
     id: 'blocked',
     label: 'Blocked country',
     hint: 'Country KP triggers the BLOCKED_COUNTRY rule: declined',
-    merchantId: 'b1000000-0000-4000-8000-000000000002',
+    merchantId: 'b1000000-0000-4000-8000-000000000002', // Zomato, PGM-000-02-IN
     amount: '250.00',
-    description: 'Coffee',
+    description: 'Food order',
     channel: 'WEB',
     country: 'KP',
   },
@@ -130,9 +130,9 @@ const SCENARIOS: Scenario[] = [
     id: 'travel',
     label: 'Impossible travel',
     hint: 'Country US right after an IN payment: IMPOSSIBLE_TRAVEL',
-    merchantId: 'b1000000-0000-4000-8000-000000000004',
+    merchantId: 'b1000000-0000-4000-8000-000000000004', // JioHotstar, PGM-000-04-IN
     amount: '499.00',
-    description: 'Streaming subscription',
+    description: 'JioHotstar subscription',
     channel: 'WEB',
     country: 'US',
   },
@@ -348,7 +348,7 @@ export default function SendMoneyPage() {
                       {ownAccounts.map((account) => (
                         <SelectItem key={account.id} value={account.id} disabled={account.status !== 'ACTIVE'}>
                           <span className="font-medium">{account.currency}</span>
-                          <span className="font-mono text-xs text-muted-foreground">{maskAccountId(account.id)}</span>
+                          <span className="font-mono text-xs text-muted-foreground">{accountRef(account)}</span>
                           <span className="text-muted-foreground">·</span>
                           <span className="tabular-nums">{formatMoney(account.availableMinor, account.currency)} available</span>
                         </SelectItem>
@@ -590,9 +590,22 @@ export default function SendMoneyPage() {
 
         <div className="space-y-6">
           <SummaryCard
-            fromLabel={fromAccount ? `${fromAccount.currency} ${maskAccountId(fromAccount.id)}` : '—'}
-            payeeLabel={payee?.displayName ?? (values.toAccountId ? maskAccountId(values.toAccountId) : '—')}
-            payeeCategory={payee ? (payee.type === 'MERCHANT' ? mccLabel(payee.merchantCategory) : 'Personal account') : null}
+            fromLabel={fromAccount ? `${fromAccount.currency} ${accountRef(fromAccount)}` : '—'}
+            payeeLabel={
+              payee?.displayName ??
+              (values.toAccountId
+                ? isUuid(values.toAccountId)
+                  ? maskAccountId(values.toAccountId)
+                  : values.toAccountId.toUpperCase()
+                : '—')
+            }
+            payeeCategory={
+              payee
+                ? [payee.accountNumber, payee.type === 'MERCHANT' ? mccLabel(payee.merchantCategory) : 'Personal account']
+                    .filter(Boolean)
+                    .join(' · ')
+                : null
+            }
             amount={amountMinor !== null && currency ? formatMoney(amountMinor, currency) : '—'}
             channel={values.channel ? CHANNEL_LABELS[values.channel] : 'Web'}
             country={values.country ? countryName(values.country) : 'Detected automatically'}

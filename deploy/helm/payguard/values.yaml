@@ -110,7 +110,6 @@ secrets:
     copilotClientSecret: dev-only-copilot-secret # must match the payguard-copilot client in the realm file
     mcpApiKey: local-demo-mcp-key
     keycloakAdminPassword: admin
-    demoPassword: PayGuard-2026 # demo users' password (realm file); only the simulator Job uses it
     openaiApiKey: not-configured
 
 # --------------------------------------------------------------------------------------------- runtimes

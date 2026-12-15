@@ -71,8 +71,9 @@ const todayAt = (hour: number) => {
   return format(d, "yyyy-MM-dd'T'HH:mm");
 };
 
-const ALICE_INR = 'a1000000-0000-4000-8000-000000000001';
-const CUST07_INR = 'a2000000-0000-4000-8000-000000000007';
+// Seed accounts: Sanidhya Sharma's PG-000-01-IN and simulator customer Ananya Iyer's PG-000-07-IN.
+const SANIDHYA_INR = 'a1000000-0000-4000-8000-000000000001';
+const ANANYA_INR = 'a1000000-0000-4000-8000-000000000007';
 
 interface Preset {
   id: string;
@@ -87,14 +88,14 @@ const PRESETS: Preset[] = [
     label: 'Everyday grocery',
     hint: 'Known customer, low-risk merchant, home country',
     values: () => ({
-      customerId: 'alice',
-      fromAccountId: ALICE_INR,
+      customerId: 'sanidhya-s',
+      fromAccountId: SANIDHYA_INR,
       toAccountId: 'b1000000-0000-4000-8000-000000000001',
       amount: '850.00',
       merchantCategory: '5411',
       channel: 'WEB',
       country: 'IN',
-      deviceId: 'dev-alice-laptop',
+      deviceId: 'dev-sanidhya-laptop',
       initiatedAt: localNow(),
     }),
   },
@@ -103,8 +104,8 @@ const PRESETS: Preset[] = [
     label: 'Crypto at 3 AM',
     hint: 'Crypto exchange via API from a new device at an unusual hour',
     values: () => ({
-      customerId: 'cust07',
-      fromAccountId: CUST07_INR,
+      customerId: 'ananya-i',
+      fromAccountId: ANANYA_INR,
       toAccountId: 'b1000000-0000-4000-8000-000000000010',
       amount: '48000.00',
       merchantCategory: '6051',
@@ -119,8 +120,8 @@ const PRESETS: Preset[] = [
     label: 'Blocked country',
     hint: 'BLOCKED_COUNTRY rule forces DECLINE',
     values: () => ({
-      customerId: 'alice',
-      fromAccountId: ALICE_INR,
+      customerId: 'sanidhya-s',
+      fromAccountId: SANIDHYA_INR,
       toAccountId: 'b1000000-0000-4000-8000-000000000002',
       amount: '250.00',
       merchantCategory: '5814',
@@ -134,8 +135,8 @@ const PRESETS: Preset[] = [
     label: 'Round gift-card amount',
     hint: 'Structuring signal at a high-risk digital-goods merchant',
     values: () => ({
-      customerId: 'cust07',
-      fromAccountId: CUST07_INR,
+      customerId: 'ananya-i',
+      fromAccountId: ANANYA_INR,
       toAccountId: 'b1000000-0000-4000-8000-000000000008',
       amount: '20000.00',
       merchantCategory: '5815',
@@ -150,8 +151,8 @@ const PRESETS: Preset[] = [
     label: 'High value',
     hint: 'amount_major > 500000 triggers the HIGH_VALUE review rule',
     values: () => ({
-      customerId: 'alice',
-      fromAccountId: ALICE_INR,
+      customerId: 'sanidhya-s',
+      fromAccountId: SANIDHYA_INR,
       toAccountId: 'b1000000-0000-4000-8000-000000000007',
       amount: '750000.00',
       merchantCategory: '5944',
@@ -171,8 +172,8 @@ interface Run {
 }
 
 const DEFAULTS: ScoreFormValues = {
-  customerId: 'alice',
-  fromAccountId: ALICE_INR,
+  customerId: 'sanidhya-s',
+  fromAccountId: SANIDHYA_INR,
   toAccountId: 'b1000000-0000-4000-8000-000000000001',
   amount: '850.00',
   currency: 'INR',

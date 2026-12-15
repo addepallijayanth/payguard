@@ -7,12 +7,21 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
+from simulator.directory import SIMULATOR_CUSTOMERS
 from simulator.scenarios import SCENARIO_CHOICES
 
-DEFAULT_USERS: Final = (*(f"cust{number:02d}" for number in range(1, 21)), "alice", "bob", "carol")
-# Documented demo password of the Keycloak realm (infra/keycloak/payguard-realm.json and README).
-# It is a public test value; override it with PAYGUARD_DEMO_PASSWORD.
-DEMO_PASSWORD: Final = "PayGuard-2026"  # noqa: S105 - public demo credential, not a secret
+# The 30 simulator customers (PG-000-06 .. 35). The 5 main demo customers are left out on purpose, so their
+# balances only change when you use them; add them with --users to include them in the traffic.
+DEFAULT_USERS: Final = SIMULATOR_CUSTOMERS
+
+
+def demo_password(username: str) -> str:
+    """Password convention of the demo realm (infra/keycloak/payguard-realm.json): first name + ``123!``.
+
+    ``rohan-k`` -> ``Rohan123!``. Public test values for the local stack, not secrets.
+    """
+    first_name = username.split("-", 1)[0]
+    return f"{first_name[:1].upper()}{first_name[1:]}123!"
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,7 +31,6 @@ class SimulatorConfig:
     realm: str
     client_id: str
     users: tuple[str, ...]
-    password: str
     tps: float
     duration: float
     scenario: str
@@ -91,7 +99,6 @@ def parse_args(argv: list[str] | None = None) -> SimulatorConfig:
         realm=args.realm,
         client_id=args.client_id,
         users=users,
-        password=os.environ.get("PAYGUARD_DEMO_PASSWORD") or DEMO_PASSWORD,
         tps=args.tps,
         duration=args.duration,
         scenario=args.scenario,

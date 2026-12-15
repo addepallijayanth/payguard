@@ -5,8 +5,12 @@
 
 CREATE TABLE account (
     id                UUID         PRIMARY KEY,
+    -- Human-facing account number (PG-000-01-IN customer, PGM-000-01-IN merchant, PGS-000-01-IN system).
+    -- The UUID stays the internal key used by events, the ledger and the API.
+    account_number    VARCHAR(24)  NOT NULL UNIQUE,
     owner_id          VARCHAR(64)  NOT NULL,
     owner_name        VARCHAR(128) NOT NULL,
+    email             VARCHAR(254),
     account_type      VARCHAR(16)  NOT NULL CHECK (account_type IN ('CUSTOMER', 'MERCHANT', 'SYSTEM')),
     currency          VARCHAR(3)   NOT NULL,
     available_minor   BIGINT       NOT NULL DEFAULT 0,

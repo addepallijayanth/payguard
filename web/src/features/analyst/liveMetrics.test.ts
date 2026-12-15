@@ -11,7 +11,7 @@ function event(paymentId: string, status: PaymentStatus, receivedAt: number, ris
     occurredAt: new Date(receivedAt).toISOString(),
     receivedAt,
     paymentId,
-    customerId: 'cust01',
+    customerId: 'rohan-k',
     fromAccountId: 'a',
     toAccountId: 'b',
     amountMinor: 100,

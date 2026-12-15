@@ -23,11 +23,18 @@ public class Account {
     @Id
     private UUID id;
 
+    /** Human-facing number such as {@code PG-000-01-IN}; the UUID stays the internal key. */
+    @Column(name = "account_number", nullable = false, updatable = false, length = 24)
+    private String accountNumber;
+
     @Column(name = "owner_id", nullable = false, length = 64)
     private String ownerId;
 
     @Column(name = "owner_name", nullable = false, length = 128)
     private String ownerName;
+
+    @Column(length = 254)
+    private String email;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "account_type", nullable = false, length = 16)
@@ -94,12 +101,20 @@ public class Account {
         return id;
     }
 
+    public String getAccountNumber() {
+        return accountNumber;
+    }
+
     public String getOwnerId() {
         return ownerId;
     }
 
     public String getOwnerName() {
         return ownerName;
+    }
+
+    public String getEmail() {
+        return email;
     }
 
     public AccountType getType() {

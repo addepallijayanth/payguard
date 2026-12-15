@@ -14,7 +14,7 @@ import { PageHeader } from '@/components/shared/PageHeader';
 import { PayeeName } from '@/components/shared/PayeeName';
 import { EmptyState } from '@/components/shared/states';
 import { useMyAccounts } from '@/hooks/queries';
-import { formatDateTime, maskAccountId } from '@/lib/format';
+import { accountRef, formatDateTime } from '@/lib/format';
 import { PAYMENT_STATUSES, paymentStatusMeta } from '@/lib/labels';
 
 const ALL = 'ALL';
@@ -79,7 +79,11 @@ export default function PaymentsPage() {
     {
       id: 'account',
       header: 'From',
-      cell: (p) => <span className="font-mono text-xs text-muted-foreground">{maskAccountId(p.fromAccountId)}</span>,
+      cell: (p) => (
+        <span className="font-mono text-xs text-muted-foreground">
+          {accountRef(accounts.data?.find((a) => a.id === p.fromAccountId) ?? { id: p.fromAccountId })}
+        </span>
+      ),
       hideBelow: 'lg',
     },
     {
@@ -121,7 +125,7 @@ export default function PaymentsPage() {
               <SelectItem value={ALL}>All accounts</SelectItem>
               {(accounts.data ?? []).map((a) => (
                 <SelectItem key={a.id} value={a.id}>
-                  {a.currency} {maskAccountId(a.id)}
+                  {a.currency} {accountRef(a)}
                 </SelectItem>
               ))}
             </SelectContent>

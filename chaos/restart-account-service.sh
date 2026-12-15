@@ -12,7 +12,7 @@
 #   bash chaos/restart-account-service.sh --kill    # Compose: SIGKILL, then start (crash)
 #   bash chaos/restart-account-service.sh --k8s     # kind: rolling restart (--kill: force-delete the pod)
 #
-# Tunables (env): BASELINE=20 RECOVERY=60, LOAD_RATE=1, LOAD_USERS=20.
+# Tunables (env): BASELINE=20 RECOVERY=60, LOAD_RATE=1, LOAD_USERS=30.
 # =====================================================================================================
 set -euo pipefail
 # shellcheck source=chaos/lib.sh

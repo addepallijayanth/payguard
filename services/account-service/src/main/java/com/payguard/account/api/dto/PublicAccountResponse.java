@@ -5,9 +5,13 @@ import java.util.UUID;
 import com.payguard.account.domain.Account;
 import com.payguard.account.domain.AccountType;
 
-/** Beneficiary lookup: enough to confirm a payee, nothing that leaks personal data or balances. */
+/**
+ * Beneficiary lookup: enough to confirm a payee, nothing that leaks personal data or balances. The account number
+ * is included because the payer already has it (it is what they typed or picked).
+ */
 public record PublicAccountResponse(
         UUID id,
+        String accountNumber,
         String displayName,
         String type,
         String currency,
@@ -17,6 +21,7 @@ public record PublicAccountResponse(
     public static PublicAccountResponse from(Account account) {
         return new PublicAccountResponse(
                 account.getId(),
+                account.getAccountNumber(),
                 displayName(account),
                 account.getType().name(),
                 account.getCurrency(),

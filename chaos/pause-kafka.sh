@@ -13,7 +13,7 @@
 #   PAUSE_SECONDS=45 bash chaos/pause-kafka.sh    # also exercise the reserve timeout + compensation
 #   bash chaos/pause-kafka.sh --k8s               # kind: delete the Strimzi broker pod (it is recreated)
 #
-# Tunables (env): BASELINE=20 PAUSE_SECONDS=20 RECOVERY=60, LOAD_RATE=1, LOAD_USERS=20.
+# Tunables (env): BASELINE=20 PAUSE_SECONDS=20 RECOVERY=60, LOAD_RATE=1, LOAD_USERS=30.
 # =====================================================================================================
 set -euo pipefail
 # shellcheck source=chaos/lib.sh

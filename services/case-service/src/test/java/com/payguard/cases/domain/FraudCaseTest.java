@@ -14,7 +14,7 @@ import com.payguard.events.OpenCase;
 class FraudCaseTest {
 
     private static FraudCase newCase(CasePriority priority) {
-        return FraudCase.open(UUID.randomUUID(), UUID.randomUUID(), "cust07", UUID.randomUUID(), UUID.randomUUID(),
+        return FraudCase.open(UUID.randomUUID(), UUID.randomUUID(), "ananya-i", UUID.randomUUID(), UUID.randomUUID(),
                 4_500_000L, "INR", 0.71, "[]", "[]", "xgb-test", "RISK_REVIEW", priority);
     }
 
@@ -38,20 +38,20 @@ class FraudCaseTest {
     @Test
     void aCaseCanOnlyBeDecidedOnce() {
         FraudCase fraudCase = newCase(CasePriority.HIGH);
-        fraudCase.resolve(false, "analyst", "Card testing pattern", true);
+        fraudCase.resolve(false, "deepika-p", "Card testing pattern", true);
 
         assertThat(fraudCase.getStatus()).isEqualTo(CaseStatus.RESOLVED);
         assertThat(fraudCase.getResolution()).isEqualTo("DECLINED");
         assertThat(fraudCase.getConfirmedFraud()).isTrue();
-        assertThatThrownBy(() -> fraudCase.resolve(true, "admin", "override", false))
+        assertThatThrownBy(() -> fraudCase.resolve(true, "jayanth-a", "override", false))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("already resolved by analyst");
+                .hasMessageContaining("already resolved by deepika-p");
     }
 
     @Test
     void anApprovalCannotBeConfirmedFraud() {
         FraudCase fraudCase = newCase(CasePriority.LOW);
-        assertThatThrownBy(() -> fraudCase.resolve(true, "analyst", "ok", true))
+        assertThatThrownBy(() -> fraudCase.resolve(true, "deepika-p", "ok", true))
                 .isInstanceOf(IllegalStateException.class);
         assertThat(fraudCase.getStatus()).isEqualTo(CaseStatus.OPEN);
     }

@@ -101,6 +101,12 @@ export function maskAccountId(id: string | null | undefined): string {
   return `•••• ${id.replace(/-/g, '').slice(-4)}`;
 }
 
+/** Account reference for display: the account number (PG-000-01-IN) when known, else the masked id. */
+export function accountRef(account: { id: string; accountNumber?: string | null } | null | undefined): string {
+  if (!account) return '—';
+  return account.accountNumber ? account.accountNumber : maskAccountId(account.id);
+}
+
 /** VELOCITY_BURST -> "Velocity burst", amount_to_avg_ratio -> "Amount to avg ratio". */
 export function humanize(code: string | null | undefined): string {
   if (!code) return '—';
@@ -108,7 +114,7 @@ export function humanize(code: string | null | undefined): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** Initials for avatars: "Alice Sharma" -> "AS", "analyst" -> "AN". */
+/** Initials for avatars: "Sanidhya Sharma" -> "SS", "deepika-p" -> "DE". */
 export function initials(name: string | null | undefined): string {
   if (!name) return '?';
   const parts = name.trim().split(/\s+/).filter(Boolean);

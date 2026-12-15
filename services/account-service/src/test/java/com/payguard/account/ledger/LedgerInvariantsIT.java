@@ -3,6 +3,7 @@ package com.payguard.account.ledger;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -16,7 +17,7 @@ import com.payguard.platform.id.UuidV7;
 /** The database itself enforces the ledger rules, even against buggy application code or manual SQL. */
 class LedgerInvariantsIT extends AbstractPostgresIT {
 
-    private static final UUID ALICE_INR = UUID.fromString("a1000000-0000-4000-8000-000000000001");
+    private static final UUID SANIDHYA_INR = UUID.fromString("a1000000-0000-4000-8000-000000000001");
 
     @Autowired
     JdbcClient jdbc;
@@ -33,6 +34,18 @@ class LedgerInvariantsIT extends AbstractPostgresIT {
         assertThat(report.balanced()).isTrue();
         assertThat(report.imbalanceByCurrency()).containsEntry("INR", 0L).containsEntry("USD", 0L);
         assertThat(report.accountsMismatched()).isZero();
+    }
+
+    @Test
+    void seedAccountNumbersMirrorTheirIds() {
+        List<String> numbers = jdbc.sql("""
+                        SELECT account_number FROM account
+                        WHERE id IN ('a1000000-0000-4000-8000-000000000001', 'a1000000-0000-4000-8000-000000000101',
+                                     'b1000000-0000-4000-8000-000000000007', 'b1000000-0000-4000-8000-000000000115')
+                        """)
+                .query(String.class)
+                .list();
+        assertThat(numbers).containsExactlyInAnyOrder("PG-000-01-IN", "PG-000-01-US", "PGM-000-07-IN", "PGM-000-15-US");
     }
 
     @Test
@@ -60,7 +73,7 @@ class LedgerInvariantsIT extends AbstractPostgresIT {
                             VALUES (:journal, :account, 'CREDIT', 999, 'INR')
                             """)
                     .param("journal", journal)
-                    .param("account", ALICE_INR)
+                    .param("account", SANIDHYA_INR)
                     .update();
         })).hasStackTraceContaining("unbalanced");
 
@@ -81,7 +94,7 @@ class LedgerInvariantsIT extends AbstractPostgresIT {
                             VALUES (:journal, :account, 'CREDIT', 100, 'USD')
                             """)
                     .param("journal", journal)
-                    .param("account", ALICE_INR)
+                    .param("account", SANIDHYA_INR)
                     .update();
         })).hasStackTraceContaining("does not match account");
     }
@@ -89,7 +102,7 @@ class LedgerInvariantsIT extends AbstractPostgresIT {
     @Test
     void theDatabaseRefusesAnOverdraftEvenWithoutTheApplicationGuard() {
         assertThatThrownBy(() -> jdbc.sql("UPDATE account SET available_minor = -1 WHERE id = :id")
-                .param("id", ALICE_INR)
+                .param("id", SANIDHYA_INR)
                 .update())
                 .hasStackTraceContaining("chk_account_available_non_negative");
     }

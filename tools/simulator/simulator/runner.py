@@ -18,7 +18,7 @@ from rich.live import Live
 from simulator import __version__
 from simulator.auth import TokenManager
 from simulator.client import ApiClient
-from simulator.config import SimulatorConfig
+from simulator.config import SimulatorConfig, demo_password
 from simulator.directory import discover
 from simulator.ratelimit import TokenBucket
 from simulator.scenarios import PlannedPayment, ScenarioPlanner
@@ -48,7 +48,7 @@ class Simulator:
         async with httpx.AsyncClient(
             timeout=config.timeout, limits=limits, headers={"User-Agent": f"payguard-simulator/{__version__}"}
         ) as http:
-            tokens = TokenManager(http, config.token_url, config.client_id, config.password)
+            tokens = TokenManager(http, config.token_url, config.client_id, demo_password)
             api = ApiClient(http, config.base_url, tokens, stats, config.max_retries)
             self._log(f"discovering accounts for {len(config.users)} users via {config.base_url}")
             directory = await discover(api, config.users, self._log)
@@ -61,7 +61,7 @@ class Simulator:
             )
             stats.started_at = time.monotonic()
             await self._drive(planner, api, stats)
-        settings = {key: value for key, value in asdict(config).items() if key not in ("password", "summary_file")}
+        settings = {key: value for key, value in asdict(config).items() if key != "summary_file"}
         return {"config": {**settings, "users": list(config.users)}, **stats.summary()}
 
     async def _drive(self, planner: ScenarioPlanner, api: ApiClient, stats: Stats) -> None:

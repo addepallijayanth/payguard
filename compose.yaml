@@ -417,8 +417,7 @@ services:
     build:
       context: ./tools/simulator
     image: payguard/simulator:local
-    environment:
-      PAYGUARD_DEMO_PASSWORD: ${PAYGUARD_DEMO_PASSWORD:-PayGuard-2026}
+    # Logs in the 30 simulator customers; passwords follow the realm convention (first name + 123!).
     command: ["--base-url", "http://api-gateway:8080", "--keycloak-url", "http://keycloak:8080",
               "--tps", "${SIM_TPS:-2}", "--duration", "${SIM_DURATION:-600}", "--scenario", "${SIM_SCENARIO:-mixed}",
               "--fraud-rate", "${SIM_FRAUD_RATE:-0.05}"]

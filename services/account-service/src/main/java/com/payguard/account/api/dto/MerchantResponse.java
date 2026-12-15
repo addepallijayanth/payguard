@@ -10,6 +10,7 @@ import com.payguard.account.domain.Account;
  */
 public record MerchantResponse(
         UUID id,
+        String accountNumber,
         String displayName,
         String name,
         String ownerId,
@@ -19,8 +20,8 @@ public record MerchantResponse(
         String merchantCategory) {
 
     public static MerchantResponse from(Account account) {
-        return new MerchantResponse(account.getId(), account.getOwnerName(), account.getOwnerName(),
-                account.getOwnerId(), account.getType().name(), account.getCurrency(), account.getStatus().name(),
-                account.getMerchantCategory());
+        return new MerchantResponse(account.getId(), account.getAccountNumber(), account.getOwnerName(),
+                account.getOwnerName(), account.getOwnerId(), account.getType().name(), account.getCurrency(),
+                account.getStatus().name(), account.getMerchantCategory());
     }
 }

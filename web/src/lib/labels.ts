@@ -219,10 +219,13 @@ interface MccMeta {
 
 export const MCC_META: Record<string, MccMeta> = {
   '5411': { label: 'Grocery stores', risk: 0.05 },
-  '5814': { label: 'Cafés & fast food', risk: 0.05 },
+  '5814': { label: 'Food delivery & fast food', risk: 0.05 },
   '4900': { label: 'Utilities', risk: 0.02 },
   '4899': { label: 'Streaming & cable', risk: 0.05 },
-  '5734': { label: 'Software & SaaS', risk: 0.2 },
+  '5691': { label: 'Clothing & fashion', risk: 0.1 },
+  '5977': { label: 'Cosmetics & beauty', risk: 0.1 },
+  '5734': { label: 'Software & app stores', risk: 0.2 },
+  '7011': { label: 'Hotels & stays', risk: 0.25 },
   '4511': { label: 'Airlines', risk: 0.3 },
   '5732': { label: 'Electronics', risk: 0.35 },
   '5944': { label: 'Jewellery', risk: 0.6 },

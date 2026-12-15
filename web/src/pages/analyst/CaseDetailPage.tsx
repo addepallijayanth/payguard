@@ -22,7 +22,7 @@ import { DataTable, type Column } from '@/components/shared/DataTable';
 import { DetailItem, SlaChip, TimeAgo } from '@/components/shared/misc';
 import { MoneyText } from '@/components/shared/MoneyText';
 import { PageHeader } from '@/components/shared/PageHeader';
-import { PayeeName } from '@/components/shared/PayeeName';
+import { AccountNumberText, PayeeName } from '@/components/shared/PayeeName';
 import { ReasonBars, RiskGauge, RulesList } from '@/components/shared/risk';
 import { CardSkeleton, EmptyState, ErrorState } from '@/components/shared/states';
 import { AuditTrail } from '@/features/cases/AuditTrail';
@@ -30,7 +30,7 @@ import { DecisionDialog } from '@/features/cases/DecisionDialog';
 import { NetworkGraph } from '@/features/cases/NetworkGraph';
 import { CopilotPanel } from '@/features/copilot/CopilotPanel';
 import { useThresholds } from '@/hooks/queries';
-import { formatDate, formatDateTime, maskAccountId, shortId } from '@/lib/format';
+import { formatDate, formatDateTime, shortId } from '@/lib/format';
 import { channelLabel, countryName, mccLabel, openReasonLabel, priorityMeta } from '@/lib/labels';
 import { formatMoney } from '@/lib/money';
 import { notifyError } from '@/lib/notify';
@@ -295,7 +295,7 @@ function PaymentSummaryCard({
               <div>
                 <p className="text-xs text-muted-foreground">From @{caseItem.customerId}</p>
                 <Link to={`/analyst/accounts/${caseItem.fromAccountId}`} className="font-mono text-sm text-primary hover:underline">
-                  {maskAccountId(caseItem.fromAccountId)}
+                  <AccountNumberText accountId={caseItem.fromAccountId} />
                 </Link>
               </div>
               <ArrowUpRight className="hidden size-4 rotate-45 text-muted-foreground sm:block" aria-hidden="true" />
@@ -448,6 +448,7 @@ function AccountSnapshotCard({ accountId }: { accountId: string }) {
           <dl className="grid grid-cols-2 gap-4">
             <DetailItem label="Owner" className="col-span-2">
               {a.ownerName ?? a.ownerId} <span className="text-muted-foreground">@{a.ownerId}</span>
+              {a.accountNumber ? <span className="font-mono text-xs text-muted-foreground"> · {a.accountNumber}</span> : null}
             </DetailItem>
             <DetailItem label="Available">
               <MoneyText minor={a.availableMinor} currency={a.currency} className="font-semibold" />

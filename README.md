@@ -139,15 +139,28 @@ docker compose --profile sim run --rm simulator   # realistic traffic with fraud
 | Keycloak admin | http://localhost:8180 |
 | Prometheus | http://localhost:9090 |
 
-**Demo users** (local demo values from `infra/keycloak/payguard-realm.json`, password `PayGuard-2026` for all):
+**Demo users** (local demo values from `infra/keycloak/payguard-realm.json`). Usernames are first name + `-` +
+surname initial and passwords first name + `123!`. Usernames are case-insensitive (`Sanidhya-S` and `sanidhya-s` both
+work) and the email address works as the username too.
 
-| User | Role | Try |
-|---|---|---|
-| `alice` | Customer (₹2,50,000 + $5,000) | Send money; use the demo device panel to trigger fraud rules |
-| `bob`, `carol` | Customers | Pay each other |
-| `analyst` | Fraud analyst | Live monitor, review queue, AI copilot |
-| `admin` | Admin + analyst | Ledger integrity, audit verification, DLT replay, rules editor |
-| `cust01` … `cust20` | Customers | Used by the simulator |
+| User | Password | Role | Accounts (number: opening balance) |
+|---|---|---|---|
+| `Jayanth-A` (jayanth.a@payguard.com) | `Jayanth123!` | Admin + analyst | none: ledger integrity, audit verification, DLT replay, rules editor |
+| `Priyanka-S` (priyanka.sharma@payguard.com) | `Priya123!` | Fraud analyst | none: live monitor, review queue, AI copilot |
+| `Deepika-P` (deepika.pilli@payguard.com) | `Deepika123!` | Fraud analyst | none |
+| `Sanidhya-S` (sanidhya.sharma@payguard.com) | `Sanidhya123!` | Customer | `PG-000-01-IN`: ₹10,50,000 · `PG-000-01-US`: $12,000 |
+| `Ajit-M` (ajit.mane@payguard.com) | `Ajit123!` | Customer | `PG-000-02-IN`: ₹7,90,000 · `PG-000-02-US`: $15,000 |
+| `Jyesta-V` (jyesta.vardhan@payguard.com) | `Jyesta123!` | Customer | `PG-000-03-IN`: ₹7,00,000 · `PG-000-03-US`: $18,000 |
+| `Aakash-D` (aakash.das@payguard.com) | `Aakash123!` | Customer | `PG-000-04-IN`: ₹5,00,000 · `PG-000-04-US`: $25,000 |
+| `Parth-N` (parth.negi@payguard.com) | `Parth123!` | Customer | `PG-000-05-IN`: ₹4,00,000 · `PG-000-05-US`: $3,000 |
+| `Rohan-K` … `Bhavana-R` (30 users) | `Rohan123!`, … | Customers used by the simulator | `PG-000-06-IN` … `PG-000-35-IN` (₹56,000 to ₹3,10,000); six also hold USD |
+
+Customers pay each other by account number (*Send money* → *Account number*, e.g. `PG-000-02-IN`) or pick one of
+the 15 merchants: Swiggy Instamart `PGM-000-01-IN`, Zomato `PGM-000-02-IN`, Tata Power, JioHotstar, Reliance Digital,
+IndiGo Airlines, Malabar Diamonds, Google Play, Deltin Casino, CoinDCX, Microsoft Store (INR + USD), Myntra,
+Sephora (INR + USD), Tira Beauty and Airbnb (INR + USD), `PGM-000-01-IN` to `PGM-000-15-IN`. Merchants have no
+login, start at ₹0 and only receive money. The full list of accounts is in [docs/contracts.md](docs/contracts.md#5-seed-data-flyway-in-account-service-deterministic-ids).
+Brand names are used for a realistic demo only; PayGuard is not affiliated with them.
 
 Keycloak admin console: `admin` / `admin`. Grafana: anonymous viewer, or `admin` / `admin`.
 

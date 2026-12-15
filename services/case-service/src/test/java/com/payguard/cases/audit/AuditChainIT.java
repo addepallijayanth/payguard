@@ -43,8 +43,8 @@ class AuditChainIT {
     void chainVerifiesAndCannotBeEdited() {
         transactions.executeWithoutResult(status -> {
             audit.append("system", "CASE_OPENED", "CASE", "case-1", Map.of("priority", "HIGH"));
-            audit.append("analyst", "CASE_ASSIGNED", "CASE", "case-1", Map.of("assignee", "analyst"));
-            audit.append("analyst", "CASE_DECLINED", "CASE", "case-1", Map.of("confirmedFraud", true));
+            audit.append("deepika-p", "CASE_ASSIGNED", "CASE", "case-1", Map.of("assignee", "deepika-p"));
+            audit.append("deepika-p", "CASE_DECLINED", "CASE", "case-1", Map.of("confirmedFraud", true));
         });
 
         AuditVerifyResult result = audit.verify();
@@ -63,12 +63,12 @@ class AuditChainIT {
     @Test
     void hashIsDeterministicAndCoversEveryField() {
         java.time.Instant at = java.time.Instant.parse("2026-12-09T10:15:30.123456Z");
-        String base = AuditService.hash(AuditService.GENESIS, "analyst", "CASE_APPROVED", "CASE", "c1", "{}", at);
-        assertThat(AuditService.hash(AuditService.GENESIS, "analyst", "CASE_APPROVED", "CASE", "c1", "{}", at))
+        String base = AuditService.hash(AuditService.GENESIS, "deepika-p", "CASE_APPROVED", "CASE", "c1", "{}", at);
+        assertThat(AuditService.hash(AuditService.GENESIS, "deepika-p", "CASE_APPROVED", "CASE", "c1", "{}", at))
                 .isEqualTo(base);
         assertThat(AuditService.hash(AuditService.GENESIS, "mallory", "CASE_APPROVED", "CASE", "c1", "{}", at))
                 .isNotEqualTo(base);
-        assertThat(AuditService.hash(AuditService.GENESIS, "analyst", "CASE_APPROVED", "CASE", "c1", "{\"x\":1}", at))
+        assertThat(AuditService.hash(AuditService.GENESIS, "deepika-p", "CASE_APPROVED", "CASE", "c1", "{\"x\":1}", at))
                 .isNotEqualTo(base);
     }
 }

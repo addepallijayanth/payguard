@@ -13,7 +13,8 @@ bash deploy/k8s/bootstrap.sh --with-ai           # + Ollama + AI copilot
 bash deploy/k8s/teardown.sh                      # delete the cluster
 ```
 
-Then open **http://localhost/** (alice / bob / carol, analyst, admin; password `PayGuard-2026`, a local demo value).
+Then open **http://localhost/** (customer `Sanidhya-S` / `Sanidhya123!`, analyst `Deepika-P` / `Deepika123!`, admin
+`Jayanth-A` / `Jayanth123!`; local demo values, the full list is in the main README).
 
 ## Prerequisites
 

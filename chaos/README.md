@@ -35,14 +35,15 @@ dashboards named below on screen while the script runs. Use a 15-minute time ran
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `LOAD_RATE` | `1` | Background payments per second (from `cust01`..`cust20`, 1-20 INR to Fresh Mart) |
-| `LOAD_USERS` | `20` | How many simulated customers send them |
+| `LOAD_RATE` | `1` | Background payments per second (from the simulator customers `rohan-k` .. `bhavana-r`, 1-20 INR to Swiggy Instamart) |
+| `LOAD_USERS` | `30` | How many simulator customers send them (max 30) |
+| `ADMIN_USER`, `ANALYST_USER` | `jayanth-a`, `deepika-p` | Staff logins for the ledger check and the case queue (password = first name + `123!`) |
 | `BASELINE`, `OUTAGE`, `RECOVERY`, `PAUSE_SECONDS` | see each script | Phase lengths in seconds |
 | `SETTLE_TIMEOUT` | `150` | How long to wait for in-flight sagas before declaring a payment lost |
 | `BASE_URL`, `KEYCLOAK_URL` | Compose or kind URLs | Override the endpoints |
 | `KEEP_WORK_DIR=1` | unset | Keep the per-run data (sent payments, final statuses) in a temp folder |
 
-The default rate keeps each customer at about 3 payments a minute, below the `VELOCITY_BURST` rule (more than 5 a
+The default rate keeps each customer at about 2 payments a minute, below the `VELOCITY_BURST` rule (more than 5 a
 minute), so the steady state is "almost everything approved and completed" and the effect of the failure stands out.
 
 ---

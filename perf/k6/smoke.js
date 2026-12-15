@@ -16,11 +16,13 @@ const BASE_URL = __ENV.BASE_URL || 'http://localhost:8080';
 const KEYCLOAK_URL = __ENV.KEYCLOAK_URL || 'http://localhost:8180';
 const REALM = __ENV.REALM || 'payguard';
 const CLIENT_ID = __ENV.CLIENT_ID || 'payguard-cli';
-const PASSWORD = __ENV.PAYGUARD_DEMO_PASSWORD || 'PayGuard-2026';
 const SUMMARY_DIR = __ENV.SUMMARY_DIR || 'perf/results';
 
-const ALICE_INR = 'a1000000-0000-4000-8000-000000000001';
-const FRESHMART = 'b1000000-0000-4000-8000-000000000001';
+// Main demo customer Sanidhya-S (local test credentials from infra/keycloak/payguard-realm.json, not secrets).
+const USERNAME = 'sanidhya-s';
+const PASSWORD = 'Sanidhya123!';
+const SANIDHYA_INR = 'a1000000-0000-4000-8000-000000000001'; // PG-000-01-IN
+const SWIGGY_INSTAMART = 'b1000000-0000-4000-8000-000000000001'; // PGM-000-01-IN, groceries (MCC 5411)
 const SETTLED = ['COMPLETED', 'DECLINED', 'FAILED', 'IN_REVIEW'];
 
 export const options = {
@@ -49,7 +51,7 @@ function uuid() {
 export function setup() {
   const res = http.post(
     `${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect/token`,
-    { grant_type: 'password', client_id: CLIENT_ID, username: 'alice', password: PASSWORD, scope: 'openid' },
+    { grant_type: 'password', client_id: CLIENT_ID, username: USERNAME, password: PASSWORD, scope: 'openid' },
     { tags: { endpoint: 'token' } },
   );
   if (res.status !== 200) {
@@ -65,8 +67,9 @@ export default function (data) {
     const me = http.get(`${BASE_URL}/api/accounts/me`, { headers: auth, tags: { endpoint: 'read' } });
     check(me, {
       'accounts: 200': (r) => r.status === 200,
-      'accounts: alice owns her INR account': (r) =>
-        r.status === 200 && r.json().some((a) => a.id === ALICE_INR && a.ownerId === 'alice'),
+      'accounts: sanidhya-s owns PG-000-01-IN': (r) =>
+        r.status === 200 &&
+        r.json().some((a) => a.id === SANIDHYA_INR && a.ownerId === USERNAME && a.accountNumber === 'PG-000-01-IN'),
     });
     const merchants = http.get(`${BASE_URL}/api/accounts/merchants`, { headers: auth, tags: { endpoint: 'read' } });
     check(merchants, { 'merchants: 200': (r) => r.status === 200 && r.json().length > 0 });
@@ -75,8 +78,8 @@ export default function (data) {
   group('write: idempotent payment and saga', () => {
     const key = `k6-smoke-${uuid()}`;
     const body = JSON.stringify({
-      fromAccountId: ALICE_INR,
-      toAccountId: FRESHMART,
+      fromAccountId: SANIDHYA_INR,
+      toAccountId: SWIGGY_INSTAMART,
       amount: (1 + Math.random() * 4).toFixed(2),
       currency: 'INR',
       description: 'k6 smoke test',

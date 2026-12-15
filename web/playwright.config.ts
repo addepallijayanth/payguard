@@ -7,7 +7,9 @@ import { defineConfig, devices } from '@playwright/test';
  * Environment overrides:
  *   PAYGUARD_BASE_URL        SPA origin (default http://localhost:3000)
  *   PAYGUARD_KEYCLOAK_URL    Keycloak origin used for API seeding (default http://localhost:8180)
- *   PAYGUARD_DEMO_PASSWORD   demo user password (default is the documented demo value)
+ *   PAYGUARD_E2E_CUSTOMER    customer user (default sanidhya-s); PAYGUARD_E2E_ANALYST analyst (default deepika-p)
+ *
+ * Passwords follow the realm convention first name + "123!" (see e2e/support.ts).
  */
 const baseURL = process.env.PAYGUARD_BASE_URL ?? 'http://localhost:3000';
 

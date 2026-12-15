@@ -14,12 +14,12 @@ import { IdText } from '@/components/shared/CopyButton';
 import { DetailItem, TimeAgo } from '@/components/shared/misc';
 import { MoneyText } from '@/components/shared/MoneyText';
 import { PageHeader } from '@/components/shared/PageHeader';
-import { PayeeName } from '@/components/shared/PayeeName';
+import { AccountNumberText, PayeeName } from '@/components/shared/PayeeName';
 import { PaymentTimeline } from '@/components/shared/PaymentTimeline';
 import { ReasonBars, RiskGauge, RulesList } from '@/components/shared/risk';
 import { ErrorState } from '@/components/shared/states';
 import { useThresholds } from '@/hooks/queries';
-import { formatDateTime, maskAccountId } from '@/lib/format';
+import { formatDateTime } from '@/lib/format';
 import { channelLabel, describeFailure, isTerminalStatus, mccLabel, paymentStatusMeta } from '@/lib/labels';
 import { formatMoney } from '@/lib/money';
 import { useRealtime } from '@/realtime/hooks';
@@ -178,10 +178,12 @@ export function PaymentDetailView({ variant }: PaymentDetailViewProps) {
               <DetailItem label="From account">
                 {variant === 'analyst' ? (
                   <Link to={`/analyst/accounts/${payment.fromAccountId}`} className="font-mono text-xs text-primary hover:underline">
-                    {maskAccountId(payment.fromAccountId)}
+                    <AccountNumberText accountId={payment.fromAccountId} />
                   </Link>
                 ) : (
-                  <span className="font-mono text-xs">{maskAccountId(payment.fromAccountId)}</span>
+                  <span className="font-mono text-xs">
+                    <AccountNumberText accountId={payment.fromAccountId} />
+                  </span>
                 )}
               </DetailItem>
               <DetailItem label="Category">{mccLabel(payment.merchantCategory)}</DetailItem>
@@ -189,7 +191,7 @@ export function PaymentDetailView({ variant }: PaymentDetailViewProps) {
               {variant === 'analyst' ? (
                 <DetailItem label="Payee account">
                   <Link to={`/analyst/accounts/${payment.toAccountId}`} className="font-mono text-xs text-primary hover:underline">
-                    {maskAccountId(payment.toAccountId)}
+                    <AccountNumberText accountId={payment.toAccountId} />
                   </Link>
                 </DetailItem>
               ) : null}

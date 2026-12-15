@@ -1,6 +1,7 @@
 package com.payguard.account.service;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 import org.springframework.data.domain.Page;
@@ -55,7 +56,16 @@ public class AccountService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<AccountResponse> search(String ownerId, AccountType type, int page, int size) {
+    public PageResponse<AccountResponse> search(String ownerId, String accountNumber, AccountType type, int page,
+                                                int size) {
+        if (accountNumber != null && !accountNumber.isBlank()) {
+            List<AccountResponse> found = accounts.findByAccountNumber(normalize(accountNumber))
+                    .filter(account -> type == null || account.getType() == type)
+                    .map(AccountResponse::from)
+                    .stream()
+                    .toList();
+            return PageResponse.of(found, page, size, found.size());
+        }
         PageRequest pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "ownerId", "createdAt"));
         Page<Account> result;
         boolean byOwner = ownerId != null && !ownerId.isBlank();
@@ -84,6 +94,19 @@ public class AccountService {
         return accounts.findById(id)
                 .map(PublicAccountResponse::from)
                 .orElseThrow(() -> ApiException.notFound("Account not found"));
+    }
+
+    /** Beneficiary lookup by account number (e.g. "pg-000-02-in" or "PG-000-02-IN"). */
+    @Transactional(readOnly = true)
+    public PublicAccountResponse publicViewByNumber(String accountNumber) {
+        return accounts.findByAccountNumber(normalize(accountNumber))
+                .map(PublicAccountResponse::from)
+                .orElseThrow(() -> ApiException.notFound("Account not found"));
+    }
+
+    /** Account numbers are stored upper case; accept any case and surrounding spaces. */
+    private static String normalize(String accountNumber) {
+        return accountNumber.trim().toUpperCase(Locale.ROOT);
     }
 
     public PageResponse<LedgerEntryResponse> ledger(UUID id, int page, int size) {

@@ -17,7 +17,13 @@ export async function getMyAccounts(signal?: AbortSignal): Promise<AccountRespon
 
 export function listAccounts(params: AccountListParams = {}, signal?: AbortSignal): Promise<Page<AccountResponse>> {
   return api.get<Page<AccountResponse>>('/api/accounts', {
-    query: { ownerId: params.ownerId, type: params.type, page: params.page ?? 0, size: params.size ?? 20 },
+    query: {
+      ownerId: params.ownerId,
+      accountNumber: params.accountNumber,
+      type: params.type,
+      page: params.page ?? 0,
+      size: params.size ?? 20,
+    },
     signal,
   });
 }
@@ -28,6 +34,7 @@ type MerchantPayload = Partial<PublicAccount> & Partial<AccountResponse> & { id:
 function toPublicAccount(raw: MerchantPayload): PublicAccount {
   return {
     id: raw.id,
+    accountNumber: raw.accountNumber ?? '',
     displayName: raw.displayName ?? raw.ownerName ?? raw.ownerId ?? raw.id,
     type: raw.type ?? 'MERCHANT',
     currency: raw.currency ?? 'INR',
@@ -47,6 +54,11 @@ export function getAccount(id: string, signal?: AbortSignal): Promise<AccountRes
 
 export function getPublicAccount(id: string, signal?: AbortSignal): Promise<PublicAccount> {
   return api.get<PublicAccount>(`/api/accounts/${seg(id)}/public`, { signal });
+}
+
+/** Beneficiary lookup by account number (e.g. PG-000-02-IN); same masked view as getPublicAccount. */
+export function getAccountByNumber(accountNumber: string, signal?: AbortSignal): Promise<PublicAccount> {
+  return api.get<PublicAccount>('/api/accounts/lookup', { query: { accountNumber }, signal });
 }
 
 export function getLedger(id: string, page = 0, size = 20, signal?: AbortSignal): Promise<Page<LedgerEntry>> {

@@ -1,7 +1,8 @@
 {{- if and .Values.simulator.enabled .Values.apps.enabled }}
 {{- $s := .Values.simulator }}
 # One-off traffic generator (tools/simulator): realistic payments with injected fraud patterns, through the
-# gateway, as cust01..cust20. A new Job (and name) per Helm revision; finished Jobs are cleaned up after a day.
+# gateway, as the 30 simulator customers (rohan-k .. bhavana-r; passwords follow the realm convention, first
+# name + 123!). A new Job (and name) per Helm revision; finished Jobs are cleaned up after a day.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -41,12 +42,6 @@ spec:
             - {{ $s.scenario | quote }}
             - --fraud-rate
             - {{ $s.fraudRate | toString | quote }}
-          env:
-            - name: PAYGUARD_DEMO_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "payguard.secretName" . }}
-                  key: demoPassword
           resources:
             {{- toYaml $s.resources | nindent 12 }}
           securityContext:

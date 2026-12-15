@@ -101,19 +101,19 @@ class PaymentSagaIT {
     JdbcClient jdbc;
 
     @BeforeEach
-    void signInAsAlice() {
+    void signInAsSanidhya() {
         Jwt jwt = Jwt.withTokenValue("test-token")
                 .header("alg", "none")
-                .claim("preferred_username", "alice")
+                .claim("preferred_username", "sanidhya-s")
                 .claim("realm_access", Map.of("roles", List.of("CUSTOMER")))
                 .build();
         SecurityContextHolder.getContext().setAuthentication(
-                new JwtAuthenticationToken(jwt, List.of(new SimpleGrantedAuthority("ROLE_CUSTOMER")), "alice"));
+                new JwtAuthenticationToken(jwt, List.of(new SimpleGrantedAuthority("ROLE_CUSTOMER")), "sanidhya-s"));
 
         when(accountClient.ownAccount(any())).thenReturn(Optional.of(
-                new AccountClient.AccountView(FROM, "alice", "CUSTOMER", "INR", "ACTIVE")));
+                new AccountClient.AccountView(FROM, "sanidhya-s", "CUSTOMER", "INR", "ACTIVE")));
         when(accountClient.publicAccount(any())).thenReturn(Optional.of(
-                new AccountClient.PublicAccountView(TO, "Fresh Mart Grocery", "MERCHANT", "INR", "ACTIVE", "5411")));
+                new AccountClient.PublicAccountView(TO, "Swiggy Instamart", "MERCHANT", "INR", "ACTIVE", "5411")));
     }
 
     @AfterEach

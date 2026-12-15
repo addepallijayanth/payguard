@@ -1,7 +1,7 @@
 import { Store, User } from 'lucide-react';
 import { Skeleton } from '@/components/ui/misc';
-import { usePayeeName } from '@/hooks/queries';
-import { maskAccountId } from '@/lib/format';
+import { usePayeeName, usePublicAccount } from '@/hooks/queries';
+import { accountRef, maskAccountId } from '@/lib/format';
 import { mccLabel } from '@/lib/labels';
 import { cn } from '@/lib/utils';
 
@@ -11,6 +11,12 @@ interface PayeeNameProps {
   merchantCategory?: string | null;
   showCategory?: boolean;
   className?: string;
+}
+
+/** Account number (PG-000-01-IN) from the masked public lookup; the masked account id until it loads. */
+export function AccountNumberText({ accountId }: { accountId: string }) {
+  const account = usePublicAccount(accountId);
+  return <>{accountRef(account.data ?? { id: accountId })}</>;
 }
 
 /** Resolves an account id to a friendly payee name with a merchant/person icon. */
@@ -40,7 +46,10 @@ export function PayeeName({ accountId, merchantCategory, showCategory = true, cl
           <span className="block truncate text-sm font-medium">{payee.name ?? maskAccountId(accountId)}</span>
         )}
         {showCategory ? (
-          <span className="block truncate text-xs text-muted-foreground">{isMerchant ? mccLabel(mcc) : 'Person to person'}</span>
+          <span className="block truncate text-xs text-muted-foreground">
+            {isMerchant ? mccLabel(mcc) : 'Person to person'}
+            {payee.accountNumber ? <span className="font-mono"> · {payee.accountNumber}</span> : null}
+          </span>
         ) : null}
       </span>
     </span>
