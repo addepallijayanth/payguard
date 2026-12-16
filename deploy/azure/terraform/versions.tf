@@ -8,7 +8,7 @@ terraform {
       source = "hashicorp/azurerm"
       # 4.81 is the last 4.x release (5.0 shipped in July 2026). Moving to 5.x is a deliberate upgrade:
       # https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/guides/5.0-upgrade-guide
-      version = "~> 4.81"
+      version = "~> 5.16"
     }
   }
 
